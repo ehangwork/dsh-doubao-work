@@ -112,7 +112,6 @@ const TOOL_REJECTION_LABELS = {
     'schema-mismatch': '参数不符合 schema',
     'unclosed-fence': '工具围栏未闭合',
     'malformed-call': '调用结构无效',
-    'unparsed-tool-markup': '未按约定格式输出工具调用',
 };
 function safeToolNames(tools) {
     return [...new Set(tools.flatMap(tool => {

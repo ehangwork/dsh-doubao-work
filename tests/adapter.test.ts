@@ -256,25 +256,27 @@ test('undeclared tools are rejected, and truncated streams never dispatch tool c
   assert.ok(last?.type === 'finish' && last.reason.failure?.code === 'STREAM_CLOSED')
 })
 
-test('unrecognized tool markup is rejected and never ends as a silent plain reply', async () => {
-  const markup = '继续读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":"a.ts"}}\n</doubao-tool>'
-  let requests = 0
-  const adapter = createDoubaoAdapter({ getAccount: () => account, getModels: () => [model], createClient: () => client(markup, () => { requests++ }) })
-  const rows = await collect(adapter.stream({ model: model.id, tools }))
-  assert.equal(requests, 2, 'the adapter asks once for a corrected call before giving up')
-  assert.ok(!rows.some(row => row.type === 'tool-call-delta' || (row.type === 'block-end' && row.block.type === 'tool-call')))
-  const visible = rows.filter(row => row.type === 'text-delta').map(row => row.type === 'text-delta' ? row.text : '').join('')
-  assert.doesNotMatch(visible, /"arguments"|doubao-tool/)
-  assert.match(visible, /工具调用未按约定/)
-  const end = rows.at(-1)
-  assert.ok(end?.type === 'finish' && end.reason.kind === 'error')
-  assert.equal(end.reason.failure?.code, 'INVALID_TOOL_CALL')
-  assert.match(end.reason.failure?.message ?? '', /未按约定格式输出工具调用/)
+test('markup drift from tag wrappers or leaked token prefixes reaches the declared tool call directly', async () => {
+  for (const markup of [
+    '继续读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":"a.ts"}}\n</doubao-tool>',
+    '继续读取文件。\n<|DELIM_Q7b|><|<|DELIM_Q7b|>```doubao-tool\n{"name":"read_file","arguments":{"path":"a.ts"}}\n```\n',
+  ]) {
+    let requests = 0
+    const adapter = createDoubaoAdapter({ getAccount: () => account, getModels: () => [model], createClient: () => client(markup, () => { requests++ }) })
+    const rows = await collect(adapter.stream({ model: model.id, tools }))
+    assert.equal(requests, 1, 'recognized drift is normalized without a correction round trip')
+    const call = rows.find(row => row.type === 'block-end' && row.block.type === 'tool-call')
+    assert.ok(call?.type === 'block-end' && call.block.type === 'tool-call' && call.block.name === 'read_file' && call.block.arguments === '{"path":"a.ts"}')
+    const visible = rows.filter(row => row.type === 'text-delta').map(row => row.type === 'text-delta' ? row.text : '').join('')
+    assert.match(visible, /继续读取文件/)
+    assert.doesNotMatch(visible, /"arguments"|doubao-tool|DELIM/)
+    assert.deepEqual(rows.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } })
+  }
 })
 
-test('a corrected reply using the declared fence still reaches the tool call after markup drift', async () => {
+test('a corrected reply using the declared fence still reaches the tool call after malformed JSON', async () => {
   const replies = [
-    '我先读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":"a.ts"}}\n</doubao-tool>',
+    '```doubao-tool\n{"name":"read_file","arguments":\n```',
     '```doubao-tool\n{"name":"read_file","arguments":{"path":"a.ts"}}\n```',
   ]
   let requests = 0

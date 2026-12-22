@@ -54,7 +54,7 @@ export const TOOL_FENCE_LANGUAGE = 'doubao-tool'
 
 interface CodeFence { start: number; end: number; marker: string; language: string; body: string; closed: boolean }
 
-export type ToolCallRejectionReason = 'unknown-tool' | 'invalid-json' | 'schema-mismatch' | 'unclosed-fence' | 'malformed-call' | 'unparsed-tool-markup'
+export type ToolCallRejectionReason = 'unknown-tool' | 'invalid-json' | 'schema-mismatch' | 'unclosed-fence' | 'malformed-call'
 
 const PATTERN_MAX_LENGTH = 4096
 const PATTERN_TIMEOUT_MS = 25
@@ -121,35 +121,24 @@ function codeFences(text: string): CodeFence[] {
 
 const MAX_TOOL_MARKUP_BYTES = 1_000_000
 
-function hasToolCallShape(value: unknown): boolean {
-  const items = Array.isArray(value) ? value : [value]
-  return items.length > 0 && items.every(item => {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) return false
-    const record = item as Record<string, unknown>
-    const fn = record.function
-    const nested = fn !== null && typeof fn === 'object' && !Array.isArray(fn) ? fn as Record<string, unknown> : undefined
-    return typeof record.name === 'string' || typeof record.tool === 'string'
-      || (typeof nested?.name === 'string')
-  })
-}
+interface AlternateToolMarkup { start: number; end: number; body: string }
 
 /**
  * Models sometimes ignore the declared fence: `<doubao-tool>{...}</doubao-tool>`,
  * or internal delimiter tokens leak before the opening fence so the line no
- * longer begins with it. Those attempts used to parse as zero calls and then
- * finish as an ordinary answer. Recognize only call-shaped payloads so prose
- * that mentions the syntax is not turned into a rejected call.
+ * longer begins with it. Recognize only call-shaped payloads so prose that
+ * mentions the syntax is not treated as a call. The extracted body still goes
+ * through the same declared-tool and schema validation as a canonical fence.
  */
-function unparsedToolMarkupSpans(text: string): Array<{ start: number; end: number }> {
-  const spans: Array<{ start: number; end: number }> = []
-  const callShaped = (body: string): boolean => {
+function alternateToolMarkup(text: string): AlternateToolMarkup[] {
+  const spans: AlternateToolMarkup[] = []
+  const callAttempt = (body: string): boolean => {
     if (body.length > MAX_TOOL_MARKUP_BYTES) return false
     const value = body.trim()
-    if (!value.startsWith('{') && !value.startsWith('[')) return false
-    try { return hasToolCallShape(JSON.parse(value)) } catch { return false }
+    return value.startsWith('{') || value.startsWith('[')
   }
   // XML-ish <doubao-tool>...</doubao-tool>. A broken JSON body inside the pair is
-  // still an attempted call, so it is rejected as well.
+  // preserved so the shared parser reports invalid-json instead of prose.
   let cursor = 0
   while (spans.length < 16) {
     const open = text.indexOf('<doubao-tool>', cursor)
@@ -158,14 +147,11 @@ function unparsedToolMarkupSpans(text: string): Array<{ start: number; end: numb
     const close = text.indexOf('</doubao-tool>', bodyStart)
     if (close < 0) break
     const body = text.slice(bodyStart, close)
-    const value = body.trim()
-    let shaped = false
-    if (body.length <= MAX_TOOL_MARKUP_BYTES && (value.startsWith('{') || value.startsWith('['))) {
-      try { shaped = hasToolCallShape(JSON.parse(value)) } catch { shaped = true }
-    }
-    const end = close + '</doubao-tool>'.length
-    if (shaped) { spans.push({ start: open, end }); cursor = end }
-    else cursor = bodyStart
+    if (callAttempt(body)) {
+      const end = close + '</doubao-tool>'.length
+      spans.push({ start: open, end, body })
+      cursor = end
+    } else cursor = bodyStart
   }
   // A complete doubao-tool fence whose opening marker shares its line with a
   // leaked prefix (e.g. `<|DELIM_Q7b|>```doubao-tool`). codeFences only opens a
@@ -179,17 +165,20 @@ function unparsedToolMarkupSpans(text: string): Array<{ start: number; end: numb
     // Only leaked special tokens (`<|…|>`) count as pollution. An ordinary
     // sentence before the fence is still a Markdown tool example.
     if (!opening || !opening[1]?.trim() || !/<\||\|>|<｜|｜>|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(opening[1])) continue
+    const marker = opening[2]!
     let closeIndex = -1
     for (let next = index + 1; next < lines.length; next++) {
-      if (/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.test(lineAt(next))) { closeIndex = next; break }
+      const closing = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(lineAt(next))
+      if (closing && closing[1]![0] === marker[0] && closing[1]!.length >= marker.length) { closeIndex = next; break }
     }
     if (closeIndex < 0) continue
-    const body = lines.slice(index + 1, closeIndex).map((_, offset) => lineAt(index + 1 + offset)).join('\n')
-    if (!callShaped(body)) continue
-    spans.push({ start: starts[index]!, end: starts[closeIndex]! + lines[closeIndex]!.length })
+    const body = text.slice(starts[index]! + lines[index]!.length + 1, starts[closeIndex]!)
+    if (!callAttempt(body)) continue
+    const end = starts[closeIndex]! + lines[closeIndex]!.length
+    spans.push({ start: starts[index]!, end, body })
     index = closeIndex
   }
-  return spans
+  return spans.sort((left, right) => left.start - right.start)
 }
 
 /**
@@ -354,7 +343,7 @@ export function parseToolCalls(
   declaredTools: readonly InboundTool[],
   makeId: (index: number) => string = (i) => 'call_' + Date.now() + '_' + i,
 ): { calls: EmulatedToolCall[]; text: string; rejectedCalls: boolean; rejectedReasons?: ToolCallRejectionReason[]; rejectedToolNames?: string[] } {
-  const calls: EmulatedToolCall[] = []
+  const candidates: Array<{ start: number; name: string; arguments: string }> = []
   let rejectedCalls = false
   const rejectedReasons = new Set<ToolCallRejectionReason>()
   const rejectedToolNames = new Set<string>()
@@ -367,12 +356,12 @@ export function parseToolCalls(
     rejectedCalls ||= parsed.rejected
     for (const reason of parsed.reasons) rejectedReasons.add(reason)
     for (const name of parsed.rejectedToolNames) rejectedToolNames.add(name)
-    for (const call of parsed.calls) calls.push({ id: makeId(calls.length), ...call })
+    for (const call of parsed.calls) candidates.push({ start: fence.start, ...call })
   }
   const excluded = [...removed].map(fence => ({ start: fence.start, end: fence.end })) as Array<{ start: number; end: number }>
   if (declaredTools.length > 0) {
-    // Examples inside complete ordinary fences remain visible code. Mask them
-    // (offset-preserving) before looking for malformed tool markup.
+    // Examples inside complete fences remain visible code. Mask them
+    // (offset-preserving) before looking for recognizable markup drift.
     let masked = '', maskedAt = 0
     for (const fence of fences) {
       if (!fence.closed) continue
@@ -380,13 +369,17 @@ export function parseToolCalls(
       maskedAt = fence.end
     }
     masked += text.slice(maskedAt)
-    const markup = unparsedToolMarkupSpans(masked)
-    if (markup.length) {
-      rejectedCalls = true
-      rejectedReasons.add('unparsed-tool-markup')
-      excluded.push(...markup)
+    for (const markup of alternateToolMarkup(masked)) {
+      const parsed = parseCallJsonList(markup.body.trim(), declaredTools, patterns, true)
+      rejectedCalls ||= parsed.rejected
+      for (const reason of parsed.reasons) rejectedReasons.add(reason)
+      for (const name of parsed.rejectedToolNames) rejectedToolNames.add(name)
+      for (const call of parsed.calls) candidates.push({ start: markup.start, ...call })
+      excluded.push({ start: markup.start, end: markup.end })
     }
   }
+  candidates.sort((left, right) => left.start - right.start)
+  const calls: EmulatedToolCall[] = candidates.map((call, index) => ({ id: makeId(index), name: call.name, arguments: call.arguments }))
   // Only an explicit tool fence requests execution. Ordinary JSON may be a
   // tutorial or quoted example even when its shape matches a declared tool.
   let rest = '', cursor = 0
@@ -398,9 +391,7 @@ export function parseToolCalls(
   rest += text.slice(cursor)
   const rejection = rejectedReasons.has('unclosed-fence')
     ? '工具调用内容不完整，未交给 Harness 执行。'
-    : rejectedReasons.size === 1 && rejectedReasons.has('unparsed-tool-markup')
-      ? '工具调用未按约定的代码围栏格式输出，未交给 Harness 执行。'
-      : '工具调用未执行：调用未在本次 DSH 工具列表中，或参数不符合声明。'
+    : '工具调用未执行：调用未在本次 DSH 工具列表中，或参数不符合声明。'
   const cleanText = rejectedCalls ? [rest, rejection].filter(Boolean).join('\n\n') : rest
   return {
     calls: dedupeCalls(calls), text: cleanText, rejectedCalls,

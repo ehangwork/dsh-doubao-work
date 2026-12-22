@@ -157,7 +157,7 @@ test.each([false, true])('a tool example whose opening backticks are not at a li
   assert.equal(terminal(chunks).kind, 'stop')
 })
 
-test.each([false, true])('unrecognized tool markup never streams as a plain answer (fragmented: %s)', async fragmented => {
+test.each([false, true])('recognized tool markup drift is normalized into a declared call without streaming raw markup (fragmented: %s)', async fragmented => {
   const cases = [
     '继续读取文件。\n\n<doubao-tool>\n' + callJson + '\n</doubao-tool>',
     '继续读取文件。\n<|DELIM_Q7b|><|<|DELIM_Q7b|>```doubao-tool\n' + callJson + '\n```\n',
@@ -174,14 +174,35 @@ test.each([false, true])('unrecognized tool markup never streams as a plain answ
     const chunks = await collect(adapter.stream({ model: model.id, tools }))
     const visible = visibleText(chunks)
     assert.match(visible, /继续读取文件。/)
-    assert.match(visible, /工具调用未按约定/)
     assert.doesNotMatch(visible, /doubao-tool|"arguments"|DELIM/)
-    assert.ok(!chunks.some(chunk => chunk.type === 'tool-call-delta'))
+    const call = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+    assert.ok(call?.type === 'block-end' && call.block.type === 'tool-call' && call.block.name === 'read_file' && call.block.arguments === '{"path":"README.md"}')
     assertClosedOnce(chunks)
-    assert.equal(requests, 2)
-    assert.equal(terminal(chunks).kind, 'error')
-    assert.equal(terminal(chunks).failure?.code, 'INVALID_TOOL_CALL')
+    assert.equal(requests, 1)
+    assert.deepEqual(terminal(chunks), { kind: 'tool-calls' })
   }
+})
+
+test.each([false, true])('malformed alternate tool markup stays hidden, gets one correction, then fails explicitly (fragmented: %s)', async fragmented => {
+  const text = '继续读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":\n</doubao-tool>'
+  let requests = 0
+  const adapter = fixture(() => {
+    requests++
+    return (async function* () {
+      for (const part of fragmented ? Array.from(text) : [text]) yield { text: part }
+      yield { done: true }
+    })()
+  })
+  const chunks = await collect(adapter.stream({ model: model.id, tools }))
+  const visible = visibleText(chunks)
+  assert.match(visible, /继续读取文件。/)
+  assert.doesNotMatch(visible, /doubao-tool|"arguments"|"path"/)
+  assert.ok(!chunks.some(chunk => chunk.type === 'tool-call-delta' || chunk.type === 'block-start' && chunk.blockType === 'tool-call'))
+  assertClosedOnce(chunks)
+  assert.equal(requests, 2)
+  assert.equal(terminal(chunks).kind, 'error')
+  assert.equal(terminal(chunks).failure?.code, 'INVALID_TOOL_CALL')
+  assert.match(terminal(chunks).failure?.message ?? '', /JSON 无效/)
 })
 
 const fragmentCases = [

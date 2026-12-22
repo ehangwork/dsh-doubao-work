@@ -45,7 +45,7 @@ export interface EmulatedToolCall {
 }
 /** The fence the model is told to use, and that we parse back. */
 export declare const TOOL_FENCE_LANGUAGE = "doubao-tool";
-export type ToolCallRejectionReason = 'unknown-tool' | 'invalid-json' | 'schema-mismatch' | 'unclosed-fence' | 'malformed-call' | 'unparsed-tool-markup';
+export type ToolCallRejectionReason = 'unknown-tool' | 'invalid-json' | 'schema-mismatch' | 'unclosed-fence' | 'malformed-call';
 /**
  * Render the tool contract appended to the prompt.
  *
