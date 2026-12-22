@@ -157,6 +157,33 @@ test.each([false, true])('a tool example whose opening backticks are not at a li
   assert.equal(terminal(chunks).kind, 'stop')
 })
 
+test.each([false, true])('unrecognized tool markup never streams as a plain answer (fragmented: %s)', async fragmented => {
+  const cases = [
+    '继续读取文件。\n\n<doubao-tool>\n' + callJson + '\n</doubao-tool>',
+    '继续读取文件。\n<|DELIM_Q7b|><|<|DELIM_Q7b|>```doubao-tool\n' + callJson + '\n```\n',
+  ]
+  for (const text of cases) {
+    let requests = 0
+    const adapter = fixture(() => {
+      requests++
+      return (async function* () {
+        for (const part of fragmented ? Array.from(text) : [text]) yield { text: part }
+        yield { done: true }
+      })()
+    })
+    const chunks = await collect(adapter.stream({ model: model.id, tools }))
+    const visible = visibleText(chunks)
+    assert.match(visible, /继续读取文件。/)
+    assert.match(visible, /工具调用未按约定/)
+    assert.doesNotMatch(visible, /doubao-tool|"arguments"|DELIM/)
+    assert.ok(!chunks.some(chunk => chunk.type === 'tool-call-delta'))
+    assertClosedOnce(chunks)
+    assert.equal(requests, 2)
+    assert.equal(terminal(chunks).kind, 'error')
+    assert.equal(terminal(chunks).failure?.code, 'INVALID_TOOL_CALL')
+  }
+})
+
 const fragmentCases = [
   { label: 'ordinary whitespace', text: '第一行。\n\n 第二段尾部  \n\n', visible: '第一行。\n\n 第二段尾部  \n\n', call: false },
   { label: 'ordinary fenced code', text: '示例：\n\n```js\nconst answer = 42\n```\n\n后文。\n', visible: '示例：\n\n```js\nconst answer = 42\n```\n\n后文。\n', call: false },

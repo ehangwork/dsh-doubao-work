@@ -86,3 +86,40 @@ test('an invalid explicit call stays rejected while a following JSON example rem
   assert.ok(!parsed.text.includes('"path":1'))
   assert.ok(parsed.text.includes('```json\n' + call + '\n```'))
 })
+
+test('unrecognized tool-call markup is rejected instead of silently treated as prose', () => {
+  const tag = `继续读取文件。\n\n<doubao-tool>\n${call}\n</doubao-tool>`
+  const tagged = parse(tag)
+  assert.deepEqual(tagged.calls, [])
+  assert.equal(tagged.rejectedCalls, true)
+  assert.deepEqual(tagged.rejectedReasons, ['unparsed-tool-markup'])
+  assert.match(tagged.text, /继续读取文件。/)
+  assert.match(tagged.text, /工具调用未按约定/)
+  assert.doesNotMatch(tagged.text, /doubao-tool|"arguments"/)
+
+  const prefixed = `继续读取文件。\n<|DELIM_Q7b|><|<|DELIM_Q7b|>\`\`\`doubao-tool\n${call}\n\`\`\``
+  const polluted = parse(prefixed)
+  assert.deepEqual(polluted.calls, [])
+  assert.equal(polluted.rejectedCalls, true)
+  assert.deepEqual(polluted.rejectedReasons, ['unparsed-tool-markup'])
+  assert.match(polluted.text, /继续读取文件。/)
+  assert.doesNotMatch(polluted.text, /DELIM|doubao-tool|"arguments"/)
+
+  const brokenTag = parse(`说明。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":\n</doubao-tool>`)
+  assert.equal(brokenTag.calls.length, 0)
+  assert.equal(brokenTag.rejectedCalls, true)
+  assert.deepEqual(brokenTag.rejectedReasons, ['unparsed-tool-markup'])
+})
+
+test('mentions of the markup syntax and tool-shaped examples inside ordinary fences are not rejected', () => {
+  for (const prose of [
+    '正文提到 doubao-tool 或 <doubao-tool> 的写法，但没有给出调用内容。',
+    '<doubao-tool> 标签</doubao-tool> 只是文字说明。',
+  ]) {
+    assert.deepEqual(parse(prose), { calls: [], text: prose, rejectedCalls: false })
+  }
+  const example = `说明：\n\n\`\`\`markdown\n<doubao-tool>\n${call}\n</doubao-tool>\n\`\`\`\n`
+  assert.deepEqual(parse(example), { calls: [], text: example, rejectedCalls: false })
+  const noTools = parseToolCalls(`<doubao-tool>\n${call}\n</doubao-tool>`, [])
+  assert.equal(noTools.rejectedCalls, false)
+})

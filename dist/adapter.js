@@ -112,6 +112,7 @@ const TOOL_REJECTION_LABELS = {
     'schema-mismatch': '参数不符合 schema',
     'unclosed-fence': '工具围栏未闭合',
     'malformed-call': '调用结构无效',
+    'unparsed-tool-markup': '未按约定格式输出工具调用',
 };
 function safeToolNames(tools) {
     return [...new Set(tools.flatMap(tool => {
@@ -759,11 +760,20 @@ export class DoubaoAdapter extends LlmAdapterBase {
                                 pendingText += event.text;
                                 if (!fenceSeen) {
                                     const fence = pendingText.indexOf('```');
+                                    const xmlTool = pendingText.indexOf('<doubao-tool>');
                                     let safeEnd = Math.max(0, pendingText.length - 2);
-                                    if (fence >= 0) {
+                                    if (xmlTool >= 0 && (fence < 0 || xmlTool < fence)) {
+                                        // Not a code fence: hold from the tag so malformed tool
+                                        // markup is never shown as a plain answer before parsing.
+                                        safeEnd = Math.min(safeEnd, xmlTool);
+                                        fenceSeen = true;
+                                    }
+                                    else if (fence >= 0) {
                                         const lineStart = Math.max(pendingText.lastIndexOf('\n', fence - 1), pendingText.lastIndexOf('\r', fence - 1)) + 1;
                                         const atLineStart = lineStart > 0 || textAtLineStart;
-                                        safeEnd = atLineStart && /^ {0,3}$/.test(pendingText.slice(lineStart, fence)) ? lineStart : fence;
+                                        // Hold from the start of the line in both cases: a leaked
+                                        // delimiter token before the fence must not stream either.
+                                        safeEnd = atLineStart ? lineStart : Math.min(safeEnd, lineStart);
                                         fenceSeen = true;
                                     }
                                     else {
@@ -772,6 +782,20 @@ export class DoubaoAdapter extends LlmAdapterBase {
                                         const atLineStart = lineStart > 0 || textAtLineStart;
                                         if (atLineStart && /^ {0,3}`{0,2}$/.test(pendingText.slice(lineStart)))
                                             safeEnd = Math.min(safeEnd, lineStart);
+                                        // A line that starts with '<' may be a leaked token prefix
+                                        // before an unrecognized fence: hold the line until it is
+                                        // complete or the markup is recognized.
+                                        if (/^[ \t]*</.test(pendingText.slice(lineStart)))
+                                            safeEnd = Math.min(safeEnd, lineStart);
+                                        // Hold a partial `<doubao-tool>` suffix so a tag split
+                                        // across stream chunks is still noticed as one tag.
+                                        const tagHead = '<doubao-tool>';
+                                        for (let length = Math.min(tagHead.length - 1, pendingText.length); length > 0; length--) {
+                                            if (pendingText.endsWith(tagHead.slice(0, length))) {
+                                                safeEnd = Math.min(safeEnd, pendingText.length - length);
+                                                break;
+                                            }
+                                        }
                                     }
                                     // The host may UTF-8 encode each delta separately. Keep both
                                     // UTF-16 code units of a supplementary character together.

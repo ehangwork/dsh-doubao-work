@@ -256,6 +256,42 @@ test('undeclared tools are rejected, and truncated streams never dispatch tool c
   assert.ok(last?.type === 'finish' && last.reason.failure?.code === 'STREAM_CLOSED')
 })
 
+test('unrecognized tool markup is rejected and never ends as a silent plain reply', async () => {
+  const markup = '继续读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":"a.ts"}}\n</doubao-tool>'
+  let requests = 0
+  const adapter = createDoubaoAdapter({ getAccount: () => account, getModels: () => [model], createClient: () => client(markup, () => { requests++ }) })
+  const rows = await collect(adapter.stream({ model: model.id, tools }))
+  assert.equal(requests, 2, 'the adapter asks once for a corrected call before giving up')
+  assert.ok(!rows.some(row => row.type === 'tool-call-delta' || (row.type === 'block-end' && row.block.type === 'tool-call')))
+  const visible = rows.filter(row => row.type === 'text-delta').map(row => row.type === 'text-delta' ? row.text : '').join('')
+  assert.doesNotMatch(visible, /"arguments"|doubao-tool/)
+  assert.match(visible, /工具调用未按约定/)
+  const end = rows.at(-1)
+  assert.ok(end?.type === 'finish' && end.reason.kind === 'error')
+  assert.equal(end.reason.failure?.code, 'INVALID_TOOL_CALL')
+  assert.match(end.reason.failure?.message ?? '', /未按约定格式输出工具调用/)
+})
+
+test('a corrected reply using the declared fence still reaches the tool call after markup drift', async () => {
+  const replies = [
+    '我先读取文件。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":"a.ts"}}\n</doubao-tool>',
+    '```doubao-tool\n{"name":"read_file","arguments":{"path":"a.ts"}}\n```',
+  ]
+  let requests = 0
+  const adapter = createDoubaoAdapter({ getAccount: () => account, getModels: () => [model], createClient: () => new DoubaoClient({ session, requestForTests: async (url) => {
+    if (String(url).includes('/msg/ack')) return Response.json({ code: 0, data: { msgs: [{ body: { agent_finished: {} } }] } })
+    const text = replies[Math.min(requests++, replies.length - 1)]!
+    return new Response(frame('STREAM_CHUNK', block(text)) + frame('SSE_REPLY_END', { end_type: 3 }))
+  } }) })
+  const rows = await collect(adapter.stream({ model: model.id, tools }))
+  assert.equal(requests, 2)
+  const call = rows.find(row => row.type === 'block-end' && row.block.type === 'tool-call')
+  assert.ok(call?.type === 'block-end' && call.block.name === 'read_file' && call.block.arguments === '{"path":"a.ts"}')
+  assert.deepEqual(rows.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } })
+  const visible = rows.filter(row => row.type === 'text-delta').map(row => row.type === 'text-delta' ? row.text : '').join('')
+  assert.doesNotMatch(visible, /doubao-tool|"arguments"/)
+})
+
 test('tool parser reports bounded rejection categories without exposing rejected arguments', () => {
   const fence = String.fromCharCode(96).repeat(3) + 'doubao-tool\n'
   const declared = [{ type: 'function', function: { name: 'read_file', parameters: tools[0]!.parameters } }]
