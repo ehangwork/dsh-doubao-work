@@ -14,7 +14,8 @@ import { readBoundedResponse } from '../response.js'
 import type { WorkConversation } from '../conversations.js'
 import { conversationMetadata } from './conversation-meta.js'
 import { classifyDoubaoRisk } from './risk.js'
-import { getAccountScheduler, RequestCooldownError, RequestSessionChangedError, type RequestSchedulerControl } from './request-scheduler.js'
+import { getAccountScheduler, RequestCooldownError, RequestSessionChangedError, type RequestSchedulerControl, type RequestSchedulerKind } from './request-scheduler.js'
+import { recordRequestDiagnostic, type RequestTransportKind } from './request-diagnostics.js'
 import type { DoubaoSessionSecret, ModelConfig, QuotaSummary, SessionIdentity } from '../types.js'
 import { blockState, buildWorkBody, collectImages, collectText, DAILY_CHECKIN_GROUP, DEFAULT_BOT_ID, DOUBAO_ORIGIN, DoubaoFrameParser, FrameSizeError, number, parseCheckinResult, parseDailyCheckin, parseModels, parseQuota, PATHS, record, string, type CheckinResult, type DailyCheckinTask, type DoubaoFrame, type DoubaoImage, type WorkRequestMode } from './protocol.js'
 import { taskWorkspaceOperationsToDshCalls, type EmulatedToolCall, type InboundTool } from './tools.js'
@@ -57,10 +58,11 @@ export class BridgeUnavailableError extends DoubaoError {
   }
 }
 export class WorkCooldownError extends DoubaoError {
-  constructor(retryAfterMs: number) {
+  constructor(retryAfterMs: number, readonly reason?: string) {
     const delay = Number.isFinite(retryAfterMs) ? Math.max(0, Math.min(120000, Math.ceil(retryAfterMs))) : 120000
-    super(delay ? `该账号请求正在冷却，请至少等待 ${Math.ceil(delay / 1000)} 秒后再手动尝试；本轮未发送或重放模型请求。`
-      : '该请求在等待期间遇到账号冷却，已取消。请手动重试。', 'REQUEST_COOLDOWN', 429, undefined, true)
+    const prefix = reason ?? ''
+    super(delay ? `${prefix}该账号请求正在冷却，请至少等待 ${Math.ceil(delay / 1000)} 秒后再手动尝试；本轮未发送或重放模型请求。`
+      : `${prefix}该请求在等待期间遇到账号冷却，已取消。请手动重试。`, 'REQUEST_COOLDOWN', 429, undefined, true)
     this.retryAfterMs = delay
   }
 }
@@ -653,6 +655,13 @@ export interface DoubaoClientOptions {
    * it needs no desktop client process, but may be refused by risk control.
    */
   direct?: boolean
+  /**
+   * With direct mode, keep light account calls on direct HTTPS but force chat,
+   * streaming, compaction and generation work through the signed bridge. Used by
+   * automatic transport selection so heavy requests never silently fall back to
+   * unsigned direct requests when the bridge is unavailable.
+   */
+  heavyViaBridge?: boolean
   /** @deprecated Legacy fallback values are treated as strict; unsigned fallback is removed. */
   bridgePolicy?: 'strict' | 'fallback'
   bridgePort?: number
@@ -724,6 +733,8 @@ export class DoubaoClient {
   private readonly identity?: SessionIdentity
   private readonly bridgeEnabled: boolean
   private readonly requestForTests?: typeof globalThis.fetch
+  private readonly directTransport?: typeof globalThis.fetch
+  private readonly heavyViaBridge: boolean
   private readonly bridgePort: number
   private readonly autoRestartRunning?: boolean
   private readonly bridgePrepareTimeoutMs: number
@@ -734,14 +745,23 @@ export class DoubaoClient {
   private readonly bridgeChatKeys = new WeakMap<Response, string>()
   private readonly responseCooldowns = new WeakMap<Response, RequestCooldownError>()
   private readonly generationLifecycle?: WorkGenerationLifecycle
+  private readonly accountId?: string
+  private lastRequestKind: RequestSchedulerKind = 'light'
+  private lastDispatchTransport?: RequestTransportKind
+  private readonly riskRecorded = new WeakSet<DoubaoError>()
   private blocked?: DoubaoError
   private blockedUntil?: number
 
   constructor(options: ClientOptions) {
     this.session = structuredClone(options.session)
+    this.accountId = options.accountId
     const directFetch = options.direct ? ((input: string | URL | Request, init?: RequestInit) => globalThis.fetch(input, init)) as typeof globalThis.fetch : undefined
-    this.requestForTests = options.requestForTests ?? directFetch
-    this.fetcher = options.fetch ?? this.requestForTests ?? globalThis.fetch
+    this.requestForTests = options.requestForTests
+    this.directTransport = directFetch
+    // In automatic mode heavy work must never silently fall back to unsigned
+    // direct transport, even if the signer was explicitly disabled.
+    this.heavyViaBridge = options.heavyViaBridge === true && directFetch !== undefined
+    this.fetcher = options.fetch ?? this.requestForTests ?? directFetch ?? globalThis.fetch
     this.workTimeouts = typeof options.workTimeouts === 'function' ? options.workTimeouts
       : checkedWorkTimeouts(options.workTimeouts === undefined ? DEFAULT_WORK_TIMEOUTS : options.workTimeouts)
     this.timeoutMs = options.timeoutMs ?? MAX_TIMER_MS
@@ -787,6 +807,17 @@ export class DoubaoClient {
       if (error instanceof RequestSessionChangedError) throw new DoubaoError(error.message, 'ACCOUNT_CHANGED', 409, undefined, true)
       throw error
     }
+  }
+
+  /** Heavy work never silently falls back to the unsigned direct transport. */
+  private usesBridge(kind: RequestSchedulerKind = 'light'): boolean {
+    if (this.requestForTests) return false
+    return !this.directTransport || (this.heavyViaBridge && kind !== 'light')
+  }
+
+  private directFetchFor(kind: RequestSchedulerKind = 'light'): typeof globalThis.fetch | undefined {
+    if (this.requestForTests) return this.requestForTests
+    return this.usesBridge(kind) ? undefined : this.directTransport
   }
 
   private lifecycle(parent: AbortSignal | undefined, ceiling: number): Lifecycle {
@@ -849,6 +880,7 @@ export class DoubaoClient {
       if (error.retryAfterMs === undefined) {
         cooldown ??= this.requestScheduler?.backoff()
         error.retryAfterMs = cooldown?.remainingMs
+        if (!this.riskRecorded.has(error)) { this.riskRecorded.add(error); this.noteRisk(error) }
       }
       if (cooldown && this.blocked?.code === error.code && error.code !== 'RISK_CHALLENGE') this.blockedUntil ??= cooldown.deadline
     }
@@ -872,7 +904,9 @@ export class DoubaoClient {
     this.blocked = new DoubaoError(`当前客户端已暂停后续请求。${risk.message}`, risk.code, risk.status, undefined, true)
     this.blockedUntil = undefined
     const error = new DoubaoError(risk.message, risk.code, risk.status, risk.upstreamCode)
+    this.riskRecorded.add(error)
     this.cooldown(error, cooldown)
+    this.noteRisk(error)
     if (risk.code === 'RISK_CHALLENGE') {
       this.requestScheduler?.pause(this.blocked)
     }
@@ -973,8 +1007,9 @@ export class DoubaoClient {
       // Cancellation uses the same signer and expected account even after a refusal.
       // The gateway expects the IM content-type for break_stream; a plain JSON type
       // in the direct (disk-cookie) path returns HTTP 502 and leaves the stop unconfirmed.
-      const response = this.requestForTests
-        ? await this.requestForTests(this.query(PATHS.breakStream), { method: 'POST', headers: { ...this.requestHeaders(body), 'content-type': 'application/json; encoding=utf-8' }, redirect: 'error', signal: controller.signal, body: JSON.stringify(body) })
+      const direct = this.directFetchFor('work')
+      const response = direct
+        ? await direct(this.query(PATHS.breakStream), { method: 'POST', headers: { ...this.requestHeaders(body), 'content-type': 'application/json; encoding=utf-8' }, redirect: 'error', signal: controller.signal, body: JSON.stringify(body) })
         : await this.signedRequest(PATHS.breakStream, body, controller.signal, undefined, true)
       if (!response.ok) { void response.body?.cancel().catch(() => {}); return false }
       let payload: Record<string, unknown> | undefined
@@ -990,13 +1025,14 @@ export class DoubaoClient {
     finally { clearTimeout(timer); controller.abort() }
   }
 
-  private admitRequest(signal: AbortSignal): Promise<void> | undefined {
+  private admitRequest(signal: AbortSignal, kind: RequestSchedulerKind = 'light'): Promise<void> | undefined {
+    this.lastRequestKind = kind
     this.assertRequestAdmission(signal)
     const scheduler = this.requestScheduler
     if (!scheduler) return
-    return scheduler.acquire(signal).catch(error => {
+    return scheduler.acquire(signal, kind).catch(error => {
       if (error instanceof RequestSessionChangedError) throw new DoubaoError(error.message, 'ACCOUNT_CHANGED', 409, undefined, true)
-      if (error instanceof RequestCooldownError) throw new WorkCooldownError(error.remainingMs)
+      if (error instanceof RequestCooldownError) { this.noteCooldown(kind, error); throw new WorkCooldownError(error.remainingMs, error.reason) }
       if (error instanceof DoubaoError) throw error
       signal.throwIfAborted()
       throw new DoubaoError('该账号请求队列暂不可用，请稍后再试。', 'REQUEST_QUEUE_UNAVAILABLE', 503, undefined, true)
@@ -1006,7 +1042,8 @@ export class DoubaoClient {
   /** Signed storage requests share admission and cooldowns without borrowing session headers. */
   private async imageUploadRequest(input: Parameters<typeof globalThis.fetch>[0], init: RequestInit | undefined, signal: AbortSignal): Promise<Response> {
     const version = this.requestScheduler?.cooldownVersion
-    const admission = this.admitRequest(signal)
+    this.lastRequestKind = 'work'
+    const admission = this.admitRequest(signal, 'work')
     if (admission) { await admission; this.assertRequestAdmission(signal, version) }
     let response: Response
     try { response = await this.fetcher(input, { ...init, redirect: 'error', signal }) }
@@ -1026,20 +1063,32 @@ export class DoubaoClient {
     return response
   }
 
-  private async request(path: string, body: unknown, signal: AbortSignal, onDispatch?: () => void, onResponse?: (response: Response) => void): Promise<Response> {
+  private async request(path: string, body: unknown, signal: AbortSignal, onDispatch?: () => void, onResponse?: (response: Response) => void, kind: RequestSchedulerKind = 'light'): Promise<Response> {
     const version = this.requestScheduler?.cooldownVersion
-    const admission = this.admitRequest(signal)
+    this.lastRequestKind = kind
+    const admission = this.admitRequest(signal, kind)
     if (admission) { await admission; this.assertRequestAdmission(signal, version) }
     let response: Response
-    if (this.requestForTests) {
-      // Only explicitly injected offline fixtures can exercise the wire protocol.
+    const directFetch = this.directFetchFor(kind)
+    if (directFetch) {
+      // Explicit test fixtures and direct-mode light requests use this branch.
       const im = path.startsWith('/im/')
-      onDispatch?.()
-      response = await this.requestForTests(this.query(path, im ? 'session' : this.desktop ? 'desktop' : 'session'), {
+      const transport: RequestTransportKind = this.requestForTests ? 'fixture' : 'direct'
+      const markSent = (): void => {
+        onDispatch?.()
+        this.lastDispatchTransport = transport
+        recordRequestDiagnostic(this.accountId, { kind, transport, event: 'sent' })
+      }
+      markSent()
+      response = await directFetch(this.query(path, im ? 'session' : this.desktop ? 'desktop' : 'session'), {
         method: body === undefined ? 'GET' : 'POST', headers: { ...this.requestHeaders(body), ...(im ? { 'content-type': 'application/json; encoding=utf-8' } : {}) }, redirect: 'error', signal,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-    } else response = await this.signedRequest(path, body, signal, onDispatch)
+    } else response = await this.signedRequest(path, body, signal, () => {
+      onDispatch?.()
+      this.lastDispatchTransport = 'bridge'
+      recordRequestDiagnostic(this.accountId, { kind, transport: 'bridge', event: 'sent' })
+    })
     return this.processResponse(response, signal, onResponse)
   }
 
@@ -1073,7 +1122,10 @@ export class DoubaoClient {
         const code = response.status === 401 || response.status === 403 ? 'AUTH' : response.status === 429 ? 'RATE_LIMITED' : response.status >= 500 ? 'SERVER' : 'INVALID_REQUEST'
         throw new DoubaoError(`豆包请求失败（HTTP ${response.status}）。${code === 'AUTH' ? '请重新登录。' : ''}`, code, response.status)
       } catch (error) {
-        if (cooldown && error instanceof DoubaoError) error.retryAfterMs = cooldown.remainingMs
+        if (cooldown && error instanceof DoubaoError) {
+          error.retryAfterMs = cooldown.remainingMs
+          if (error.status === 429 && !this.riskRecorded.has(error)) { this.riskRecorded.add(error); this.noteRisk(error) }
+        }
         throw error
       }
     }
@@ -1099,7 +1151,7 @@ export class DoubaoClient {
 
   /** Only interactive foreground operations may start or ask to restart the official client. */
   private async prepareBridge(parent?: AbortSignal): Promise<void> {
-    if (this.requestForTests) return
+    if (!this.usesBridge('work')) return
     this.assertSignerEnabled()
     this.assertCurrent()
     const life = this.lifecycle(parent, this.bridgePrepareTimeoutMs)
@@ -1154,11 +1206,31 @@ export class DoubaoClient {
     }
     try { this.requestScheduler?.assertAvailable() }
     catch (error) {
-      if (error instanceof RequestCooldownError) throw new WorkCooldownError(error.retryAfterMs)
+      if (error instanceof RequestCooldownError) { this.noteCooldown(this.lastRequestKind, error); throw new WorkCooldownError(error.retryAfterMs, error.reason) }
       if (error instanceof DoubaoError && error.code === 'RISK_CHALLENGE') error.retryAfterVerification = true
       throw error
     }
     if (version !== undefined && version !== this.requestScheduler?.cooldownVersion) throw new WorkCooldownError(0)
+  }
+
+  private transportFor(kind: RequestSchedulerKind): RequestTransportKind {
+    if (this.requestForTests) return 'fixture'
+    return this.usesBridge(kind) ? 'bridge' : 'direct'
+  }
+
+  private noteCooldown(kind: RequestSchedulerKind, error: RequestCooldownError): void {
+    recordRequestDiagnostic(this.accountId, {
+      kind, transport: this.transportFor(kind), event: 'cooldown',
+      ...(error.reason === undefined ? {} : { detail: error.reason }), retryAfterMs: error.remainingMs,
+    })
+  }
+
+  private noteRisk(error: DoubaoError): void {
+    const kind = this.lastRequestKind
+    recordRequestDiagnostic(this.accountId, {
+      kind, transport: this.lastDispatchTransport ?? this.transportFor(kind), event: 'risk', detail: error.code,
+      ...(error.retryAfterMs === undefined ? {} : { retryAfterMs: error.retryAfterMs }),
+    })
   }
 
   private bridgeFailure(error: unknown): DoubaoError {
@@ -1423,10 +1495,10 @@ export class DoubaoClient {
     })
   }
 
-  private async json(path: string, body: unknown, signal: AbortSignal, pending = false, checkinPhase?: CheckinPhase, onDispatch?: () => void): Promise<Record<string, unknown>> {
+  private async json(path: string, body: unknown, signal: AbortSignal, pending = false, checkinPhase?: CheckinPhase, onDispatch?: () => void, kind: RequestSchedulerKind = 'light'): Promise<Record<string, unknown>> {
     let response: Response | undefined
     try {
-      response = await this.request(path, body, signal, onDispatch)
+      response = await this.request(path, body, signal, onDispatch, undefined, kind)
       let payload: unknown
       // A response can arrive in the same turn as idle drain. Preserve a ready
       // business error, while a stalled late body gets only the next event loop.
@@ -1468,7 +1540,7 @@ export class DoubaoClient {
     const userId = this.identity?.userId
     if (!userId || !userId.trim() || userId.length > 200 || /[\u0000-\u001f\u007f]/.test(userId))
       throw new DoubaoError('所选账号缺少已验证身份，请重新登录。', 'BRIDGE_IDENTITY_UNCONFIRMED', 409, undefined, true)
-    if (!transport?.switchAccount || this.requestForTests)
+    if (!transport?.switchAccount || !this.usesBridge('work'))
       throw new DoubaoError('无法使用客户端账号菜单。', 'DESKTOP_MENU_UNAVAILABLE', 409, undefined, true)
     await this.prepareBridge(parent)
     const version = this.requestScheduler?.cooldownVersion
@@ -1536,7 +1608,7 @@ export class DoubaoClient {
    * avoids making every account API interactive.
    */
   async listModels(options: { prepareBridge?: boolean; signal?: AbortSignal } = {}): Promise<ModelConfig[]> {
-    if (options.prepareBridge) await this.prepareBridge(options.signal)
+    if (options.prepareBridge && this.usesBridge('light')) await this.prepareBridge(options.signal)
     return this.readonly(async signal => {
       const models = parseModels(await this.json(PATHS.models, { language_code: 'zh', bot_id: DEFAULT_BOT_ID }, signal))
       if (!models.length) throw new DoubaoError('豆包暂未返回工作模型目录，请稍后刷新，或在豆包官方页面确认账号是否可使用工作模式。', 'DISCOVERY_FAILED', 502)
@@ -1545,7 +1617,7 @@ export class DoubaoClient {
   }
 
   async getQuota(options: { prepareBridge?: boolean; signal?: AbortSignal } = {}): Promise<QuotaSummary> {
-    if (options.prepareBridge) await this.prepareBridge(options.signal)
+    if (options.prepareBridge && this.usesBridge('light')) await this.prepareBridge(options.signal)
     return this.readonly(async signal => {
       const payload = await this.json(PATHS.quota, { product_line: 'membership' }, signal)
       try { return parseQuota(payload) } catch { throw new DoubaoError('豆包额度响应缺少有效数据。', 'INVALID_RESPONSE', 502) }
@@ -1949,7 +2021,7 @@ export class DoubaoClient {
       let inputImages
       try {
         inputImages = await uploadWorkImages(options.images ?? [], {
-          prepare: () => this.json('/alice/resource/prepare_upload', { tenant_id: '5', scene_id: '5', resource_type: 2 }, life.signal),
+          prepare: () => this.json('/alice/resource/prepare_upload', { tenant_id: '5', scene_id: '5', resource_type: 2 }, life.signal, false, undefined, undefined, 'work'),
           fetch: (input, init) => this.imageUploadRequest(input, init, life.signal), signal: life.signal, assertCurrent: () => this.assertCurrent(),
         })
       } catch (error) { if (error instanceof ImageInputError) throw new DoubaoError(error.message, error.code, error.status); throw error }
@@ -1959,6 +2031,7 @@ export class DoubaoClient {
         conversation: options.conversation, clearContext: options.clearContext, project: options.project, skill: options.skill, images: inputImages,
         deviceId: this.deviceId(), aid: this.session.query.aid, clientEnvId: this.clientEnvId,
       })
+      const schedulerKind: RequestSchedulerKind = options.requestKind === 'compaction' ? 'compaction' : 'work'
       let response: Response
       try {
         response = await this.request(PATHS.chat, body, life.signal, () => {
@@ -1975,7 +2048,7 @@ export class DoubaoClient {
             refusedAtHeaders = true
             responseTimer.stop()
           }
-        })
+        }, schedulerKind)
         if (!response.body) throw new DoubaoError('豆包未返回响应流。', 'EMPTY_RESPONSE', 502)
       } catch (error) {
         // Explicit HTTP/business refusals are not an unknown accepted generation.
@@ -2097,7 +2170,7 @@ export class DoubaoClient {
       const followTask = async function* (this: DoubaoClient, task: AsyncTaskHandoff): AsyncGenerator<WorkStreamEvent> {
         const response = await this.request(PATHS.asyncStream, {
           task_id: task.taskId, seq_start: task.seq, append_scene: task.appendScene, ext: {},
-        }, life.signal, () => options.onProgress?.())
+        }, life.signal, () => options.onProgress?.(), undefined, schedulerKind)
         if (!response.body) throw new DoubaoError('豆包子智能体任务流未返回响应体。', 'EMPTY_RESPONSE', 502)
         const reader = response.body.getReader()
         const decoder = new TextDecoder()

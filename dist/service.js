@@ -5,7 +5,8 @@ import { createAccountPool } from './account-pool.js';
 import { BrowserLoginManager, AuthError, verifySessionInBrowser, sanitizeIdentityQuery } from './auth.js';
 import { CheckinRequestError, BridgeUnavailableError, DoubaoClient, DoubaoError, WorkCooldownError, WorkRequestError, WorkRiskDiagnosticError, WorkTimeoutError, formatWorkRequestError, formatWorkRiskDiagnostics, formatWorkTimeoutError, modelTestImages } from './doubao/client.js';
 import { checkinWithBrowser, getCheckinStatusWithBrowser } from './doubao/browser-checkin.js';
-import { getAccountScheduler, resumeAccountScheduler, retireAccountScheduler } from './doubao/request-scheduler.js';
+import { configureRequestBurstLimits, getAccountScheduler, REQUEST_BURST_LIMITS, resumeAccountScheduler, retireAccountScheduler } from './doubao/request-scheduler.js';
+import { recentRequestDiagnostics } from './doubao/request-diagnostics.js';
 import { BRIDGE_ACCOUNT_MISMATCH_MESSAGE, DEFAULT_BRIDGE_PORT, ensureBridge, lastBridgeDiagnosis, lastCredentialBinding, liveBridge, readDesktopSignerSession, waitForDesktopSignerReady } from './doubao/bridge.js';
 import { findDesktopIdentity } from './doubao/desktop-identity.js';
 import { readDesktopCookieHeader } from './doubao/desktop-disk.js';
@@ -129,7 +130,7 @@ export function publicError(error) {
     if (error instanceof WorkTimeoutError)
         return { status: 504, error: formatWorkTimeoutError(error), code: 'TIMEOUT' };
     if (error instanceof WorkCooldownError)
-        return { status: 429, error: new WorkCooldownError(error.retryAfterMs ?? 120000).message, code: 'REQUEST_COOLDOWN' };
+        return { status: 429, error: new WorkCooldownError(error.retryAfterMs ?? 120000, error.reason).message, code: 'REQUEST_COOLDOWN' };
     // A diagnosed unavailability already says which machine state produced it, and
     // the public table below would throw that away. Only this subclass is allowed
     // through, so an undiagnosed throw still gets the fixed sentence.
@@ -192,6 +193,7 @@ export class DockService {
     disposed = false;
     desktopSync;
     autoRestartRunning;
+    requestBurst;
     transport;
     enableImages;
     persistPanelSettings;
@@ -237,12 +239,31 @@ export class DockService {
         this.autoRestartRunning = options.autoRestartRunning ?? true;
         this.transport = options.transport ?? 'bridge';
         this.persistPanelSettings = options.persistPanelSettings ?? false;
+        this.requestBurst = { ...REQUEST_BURST_LIMITS };
+        if (options.requestBurst !== undefined) {
+            if (!options.requestBurst || typeof options.requestBurst !== 'object' || Array.isArray(options.requestBurst))
+                throw new InputError('请求保护参数无效。');
+            const keys = Object.keys(REQUEST_BURST_LIMITS);
+            for (const key of Object.keys(options.requestBurst))
+                if (!keys.includes(key))
+                    throw new InputError(`未知请求保护参数：${key}`);
+            for (const key of keys) {
+                const value = options.requestBurst[key];
+                if (value === undefined)
+                    continue;
+                if (!Number.isInteger(value) || value <= 0)
+                    throw new InputError(`本地请求保护参数 ${key} 必须为正整数。`);
+                this.requestBurst[key] = value;
+            }
+        }
         if (this.persistPanelSettings) {
-            const saved = readRuntimeSettings(this.store.directory, { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning });
+            const saved = readRuntimeSettings(this.store.directory, { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning, requestBurst: this.requestBurst });
             this.transport = saved.transport;
             this.enableImages = saved.enableImages;
             this.autoRestartRunning = saved.autoRestartRunning;
+            this.requestBurst = saved.requestBurst;
         }
+        configureRequestBurstLimits(this.requestBurst);
         let createdLogin;
         try {
             for (const account of this.store.snapshot('accounts').accounts)
@@ -345,7 +366,8 @@ export class DockService {
             ...(!this.accountSwitchingSupported ? { accountSwitchUnsupportedReason: ACCOUNT_SWITCH_UNSUPPORTED_REASON } : {}),
             loginState: this.login.status().state,
             connection: { transport: this.transport, directActive: this.directEnabled(), bridgePort: this.options.clientOptions?.bridgePort ?? DEFAULT_BRIDGE_PORT },
-            settings: { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning, persisted: this.persistPanelSettings },
+            settings: { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning, requestBurst: { ...this.requestBurst }, persisted: this.persistPanelSettings },
+            requestDiagnostics: recentRequestDiagnostics(account?.id, 20),
             summary: { modelCount: work.length, enabledCount: work.filter(model => model.enabled).length, imageCount: work.filter(model => model.enabled && model.images).length, entries: models.length },
             modelRevision: state.modelRevision,
             workTimeouts: state.workTimeouts,
@@ -368,7 +390,7 @@ export class DockService {
             throw new HttpError(409, '插件已停用。', 'DISPOSED');
         if (!value || typeof value !== 'object' || Array.isArray(value))
             throw new InputError('设置内容无效。');
-        const input = value, allowed = new Set(['transport', 'enableImages', 'autoRestartRunning']);
+        const input = value, allowed = new Set(['transport', 'enableImages', 'autoRestartRunning', 'requestBurst']);
         for (const key of Object.keys(input))
             if (!allowed.has(key))
                 throw new InputError(`未知设置项：${key}`);
@@ -378,6 +400,20 @@ export class DockService {
             throw new InputError('图片输入开关无效。');
         if (input.autoRestartRunning !== undefined && typeof input.autoRestartRunning !== 'boolean')
             throw new InputError('自动重启开关无效。');
+        let burstPatch;
+        if (input.requestBurst !== undefined) {
+            if (!input.requestBurst || typeof input.requestBurst !== 'object' || Array.isArray(input.requestBurst))
+                throw new InputError('请求保护参数无效。');
+            const keys = Object.keys(REQUEST_BURST_LIMITS);
+            burstPatch = {};
+            for (const [key, raw] of Object.entries(input.requestBurst)) {
+                if (!keys.includes(key))
+                    throw new InputError(`未知请求保护参数：${key}`);
+                if (typeof raw !== 'number' || !Number.isInteger(raw) || raw <= 0)
+                    throw new InputError(`本地请求保护参数 ${key} 必须为正整数。`);
+                burstPatch[key] = raw;
+            }
+        }
         const imagesChanged = input.enableImages !== undefined && input.enableImages !== this.enableImages;
         if (input.transport !== undefined)
             this.transport = input.transport;
@@ -385,8 +421,12 @@ export class DockService {
             this.enableImages = input.enableImages;
         if (input.autoRestartRunning !== undefined)
             this.autoRestartRunning = input.autoRestartRunning;
+        if (burstPatch) {
+            this.requestBurst = { ...this.requestBurst, ...burstPatch };
+            configureRequestBurstLimits(burstPatch);
+        }
         if (this.persistPanelSettings)
-            writeRuntimeSettings(this.store.directory, { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning });
+            writeRuntimeSettings(this.store.directory, { transport: this.transport, enableImages: this.enableImages, autoRestartRunning: this.autoRestartRunning, requestBurst: this.requestBurst });
         if (imagesChanged) {
             // The Seedream entry never takes image input; validation rejects it being enabled there.
             const withImages = (models) => models.map(model => ({ ...model, images: model.id === 'image-gen' ? false : this.enableImages }));
@@ -744,6 +784,7 @@ export class DockService {
         this.bindScheduler(account);
         return this.options.createClient?.(account) ?? new DoubaoClient({ ...this.options.clientOptions,
             direct: this.directEnabled(),
+            heavyViaBridge: this.transport === 'auto',
             workTimeouts: this.options.clientOptions?.workTimeouts ?? (() => this.store.snapshot('workTimeouts').workTimeouts),
             session: account.session, accountId: account.id, identity: account.identity, generationLifecycle: {
                 beforeDispatch: () => {

@@ -153,6 +153,7 @@ window.__ModuleLoader__.load({
 .dw-timeout-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:2px 18px 14px}
 .dw-timeout-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--dw-secondary)}
 .dw-timeout-input{font:inherit;font-size:13px;color:var(--dw-ink);background:var(--dw-row);border:1px solid var(--dw-line);border-radius:9px;padding:8px 10px;width:100%;outline:none;font-variant-numeric:tabular-nums}
+.dw-burst-input{width:112px;text-align:right;font-variant-numeric:tabular-nums}
 .dw-timeout-hint{font-size:11.5px;color:var(--dw-muted);line-height:1.45}
 .dw-diag-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .dw-diag-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:2px 18px 14px}
@@ -226,7 +227,45 @@ window.__ModuleLoader__.load({
     function transportDesc(value) {
       if (value === 'direct') return '只解密本机 Cookie 直连豆包接口，不启动、不连接豆包客户端。需要已经保存过登录元数据。'
       if (value === 'bridge') return '始终通过官方豆包客户端页面代签请求；客户端未运行时会尝试启动，已运行但未开放调试端口时按「自动重启」设置自动重启或先询问，并等待页面就绪。'
-      return '推荐。已有登录元数据时直接读磁盘 Cookie 直连；缺元数据或直连失败时才回退到官方客户端桥接，可能启动或按设置重启豆包客户端并等待页面就绪。'
+      return '推荐。身份、模型目录等轻请求可用已保存登录态直连；对话、上下文压缩、图片上传等重请求强制经官方客户端页面代签请求，通常需要启动或按设置重启豆包客户端并等待页面就绪。桥接不可用时重请求不会静默回退直连，会明确报错。'
+    }
+    const REQUEST_BURST_FIELDS = [
+      { key: 'workWindowMs', label: '重请求统计窗口（毫秒）', hint: '默认 60000；只统计对话、重试等重请求，不代表上游配额。' },
+      { key: 'workLimit', label: '窗口内重请求上限（次）', hint: '默认 10；窗口内达到上限后进入本地保护性冷却。' },
+      { key: 'compactionWindowMs', label: '压缩统计窗口（毫秒）', hint: '默认 180000；连续压缩上下文使用单独的更严格窗口。' },
+      { key: 'compactionLimit', label: '窗口内压缩上限（次）', hint: '默认 2；超过后进入本地保护性冷却。' },
+      { key: 'cooldownMs', label: '触发后冷却（毫秒）', hint: '默认 120000；本地保护性冷却时长，不会自动绕过安全验证。' },
+    ]
+    function validateBurstDraft(burst) {
+      if (!burst || typeof burst !== 'object' || Array.isArray(burst)) return '请求保护参数无效。'
+      for (const field of REQUEST_BURST_FIELDS) {
+        const raw = burst[field.key]
+        const value = typeof raw === 'number' ? raw : (/^\d+$/.test(String(raw ?? '').trim()) ? Number(String(raw).trim()) : NaN)
+        if (!Number.isSafeInteger(value) || value <= 0) return `本地请求保护参数「${field.label}」必须为正整数。`
+      }
+      return ''
+    }
+    function burstDraftPayload(burst) {
+      return Object.fromEntries(REQUEST_BURST_FIELDS.map(field => [field.key, Number(String(burst?.[field.key] ?? '').trim())]))
+    }
+    function burstDraftDirty(draft, saved) {
+      return REQUEST_BURST_FIELDS.some(field => {
+        const left = String(draft?.[field.key] ?? '').trim()
+        const right = String(saved?.[field.key] ?? '').trim()
+        return left !== right
+      })
+    }
+    function requestDiagnosticText(entry) {
+      if (!entry || typeof entry !== 'object') return ''
+      const kind = entry.kind === 'work' ? '重请求' : entry.kind === 'compaction' ? '压缩' : '轻请求'
+      const transport = entry.transport === 'bridge' ? '桥接' : entry.transport === 'direct' ? '直连' : entry.transport === 'fixture' ? '测试夹具' : '未知'
+      const gap = typeof entry.gapMs === 'number'
+        ? `间隔 ${entry.gapMs >= 1000 ? (entry.gapMs / 1000).toFixed(2) + 's' : entry.gapMs + 'ms'}`
+        : '间隔 —'
+      const event = entry.event === 'cooldown' ? '本地冷却' : entry.event === 'risk' ? '风控/限流' : '已发送'
+      const detail = typeof entry.detail === 'string' && entry.detail ? ` · ${entry.detail}` : ''
+      const retry = typeof entry.retryAfterMs === 'number' ? ` · 冷却 ${(entry.retryAfterMs / 1000).toFixed(1)}s` : ''
+      return `${formatTime(entry.at)} · ${kind} · ${transport} · ${gap} · ${event}${detail}${retry}`
     }
     function sourceLabel(source) {
       if (source === 'local') return '豆包桌面客户端登录态'
@@ -1753,8 +1792,12 @@ window.__ModuleLoader__.load({
         setDraft(prev => prev ? { ...prev, ...patch } : prev)
         setNotice(null)
       }
+      const updateBurst = (key, raw) => {
+        setDraft(prev => prev ? { ...prev, requestBurst: { ...(prev.requestBurst ?? {}), [key]: raw } } : prev)
+        setNotice(null)
+      }
 
-      const dirty = Boolean(draft && state && (draft.transport !== state.settings.transport || draft.enableImages !== state.settings.enableImages || draft.autoRestartRunning !== state.settings.autoRestartRunning))
+      const dirty = Boolean(draft && state && (draft.transport !== state.settings.transport || draft.enableImages !== state.settings.enableImages || draft.autoRestartRunning !== state.settings.autoRestartRunning || burstDraftDirty(draft.requestBurst, state.settings.requestBurst)))
       const modelsDirty = Boolean(modelDraft && state && JSON.stringify(modelDraft.models) !== JSON.stringify(Array.isArray(state.models) ? state.models : []))
       const timeoutDirty = Boolean(state && timeoutDraft && timeoutDraftDirty(timeoutDraft, state.workTimeouts))
 
@@ -1763,7 +1806,12 @@ window.__ModuleLoader__.load({
         setSaving(true)
         setNotice(null)
         try {
-          const data = await request('/settings', { transport: draft.transport, enableImages: draft.enableImages, autoRestartRunning: draft.autoRestartRunning })
+          const burstError = validateBurstDraft(draft.requestBurst)
+          if (burstError) {
+            setNotice({ tone: 'error', text: burstError })
+            return
+          }
+          const data = await request('/settings', { transport: draft.transport, enableImages: draft.enableImages, autoRestartRunning: draft.autoRestartRunning, requestBurst: burstDraftPayload(draft.requestBurst) })
           if (!alive.current) return
           setState(data.state)
           setDraft(data.state.settings)
@@ -2174,7 +2222,9 @@ window.__ModuleLoader__.load({
         : { value: '未登录', sub: '先在豆包客户端登录一次' }
       const transportCard = {
         value: transportLabel(settings.transport),
-        sub: connection.directActive ? '直连生效 · 不依赖客户端进程' : `经客户端桥接 · 调试端口 ${connection.bridgePort}`,
+        sub: settings.transport === 'auto'
+          ? (connection.directActive ? '轻请求直连 · 重请求强制桥接' : `重请求强制桥接 · 调试端口 ${connection.bridgePort}`)
+          : (connection.directActive ? '直连生效 · 不依赖客户端进程' : `经客户端桥接 · 调试端口 ${connection.bridgePort}`),
       }
       const modelCard = {
         value: `${summary.enabledCount} / ${summary.modelCount}`,
@@ -2231,6 +2281,13 @@ window.__ModuleLoader__.load({
             h(Row, { title: '自动重启豆包客户端', desc: 'bridge 模式发现客户端已运行但未开放调试端口时，会退出并带调试端口重启；会关闭豆包现有窗口。' },
               h(Switch, { checked: draft.autoRestartRunning, label: '自动重启豆包客户端', onChange: value => updateDraft({ autoRestartRunning: value }) }),
             ),
+            ...REQUEST_BURST_FIELDS.map(field => h(Row, { key: field.key, title: field.label, desc: field.hint },
+              h('input', {
+                className: 'dw-input dw-burst-input', type: 'text', inputMode: 'numeric',
+                value: draft.requestBurst?.[field.key] ?? '', 'aria-label': field.label,
+                onChange: event => updateBurst(field.key, event.target.value),
+              }),
+            )),
           ),
           h('div', { className: 'dw-card-foot' },
             h('span', { className: 'dw-foot-note' }, dirty ? '有未保存的修改。' : '当前设置与已保存一致。'),
@@ -2239,6 +2296,15 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'dw-btn primary', disabled: !dirty || saving, 'aria-busy': saving, onClick: save }, saving ? '保存中…' : '保存设置'),
             ),
           ),
+        ),
+        h('section', { className: 'dw-card' },
+          h('div', { className: 'dw-card-head' },
+            h('div', { className: 'dw-card-title' }, '请求保护诊断'),
+            h('div', { className: 'dw-card-sub' }, '最近 20 条请求类型、传输方式、间隔与本地冷却/风控事件；不含提示词或登录凭据'),
+          ),
+          Array.isArray(state.requestDiagnostics) && state.requestDiagnostics.length
+            ? h('div', { className: 'dw-diag-list' }, state.requestDiagnostics.map((entry, index) => h('div', { key: index, className: 'dw-diag-item' }, requestDiagnosticText(entry))))
+            : h('div', { className: 'dw-hint' }, '暂无请求记录。'),
         ),
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
@@ -2401,6 +2467,7 @@ window.__ModuleLoader__.load({
       SettingsPage, AccountsCard, request, createRequestError, loginStateText, formatTime, formatCredits, quotaWindowView, checkinView,
       accountCheckinView, checkinAllSummary,
       selectedProviderOf, composerCreditsSnapshot, confirmationView, confirmationQueue, ConfirmationDock, transportLabel, transportDesc,
+      REQUEST_BURST_FIELDS, validateBurstDraft, burstDraftPayload, burstDraftDirty, requestDiagnosticText,
       cloneModels, modelDraftFrom, modelForSave, moveModel, modelSourceText, modelTestCapabilities, defaultModelTestCapability,
       modelTestResultText, timeoutDraftFrom, timeoutDraftDirty, timeoutChangesFromDraft, validateTimeoutDraft,
       bridgeStatusLabel, storageLabel, diagnosticLoginText, diagnosticsRows, askConfirm, backupFilename, accountRequestText, backupFileText,

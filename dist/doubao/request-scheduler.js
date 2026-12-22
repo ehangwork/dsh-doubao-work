@@ -1,12 +1,45 @@
 const TOKEN_INTERVAL_MS = 1000;
 const COOLDOWN_STEPS_MS = [10_000, 30_000, 120_000];
 const MAX_WAITING_REQUESTS = 128;
+export const REQUEST_BURST_LIMITS = {
+    workWindowMs: 60_000,
+    workLimit: 10,
+    compactionWindowMs: 180_000,
+    compactionLimit: 2,
+    cooldownMs: 120_000,
+};
+let burstLimits = { ...REQUEST_BURST_LIMITS };
+const BURST_LIMIT_KEYS = ['workWindowMs', 'workLimit', 'compactionWindowMs', 'compactionLimit', 'cooldownMs'];
+/** Adjust the local protective thresholds at runtime. These are not upstream quotas. */
+export function configureRequestBurstLimits(partial) {
+    const next = { ...burstLimits };
+    for (const key of BURST_LIMIT_KEYS) {
+        const value = partial[key];
+        if (value === undefined)
+            continue;
+        if (!Number.isInteger(value) || value <= 0)
+            throw new Error(`本地请求保护参数 ${key} 必须为正整数。`);
+        next[key] = value;
+    }
+    burstLimits = next;
+}
+export function resetRequestBurstLimits() {
+    burstLimits = { ...REQUEST_BURST_LIMITS };
+}
+/** Current local protective thresholds (copy) for display; reading never admits work. */
+export function currentRequestBurstLimits() {
+    return { ...burstLimits };
+}
+const WORK_BURST_REASON = '短时间内的对话或重试请求过于频繁，已触发本地保护性冷却。';
+const COMPACTION_BURST_REASON = '短时间内连续压缩上下文过于频繁，已触发本地保护性冷却。';
 export class RequestCooldownError extends Error {
     retryAfterMs;
+    reason;
     deadline;
-    constructor(retryAfterMs) {
-        super('该账号请求正在冷却。');
+    constructor(retryAfterMs, reason) {
+        super(reason ?? '该账号请求正在冷却。');
         this.retryAfterMs = retryAfterMs;
+        this.reason = reason;
         this.name = 'RequestCooldownError';
         this.deadline = performance.now() + retryAfterMs;
     }
@@ -26,8 +59,11 @@ class AccountRequestScheduler {
     timer;
     nextTokenAt = 0;
     cooldownUntil = 0;
+    cooldownReason;
     cooldownStep = 0;
     cooldownCount = 0;
+    workStarts = [];
+    compactionStarts = [];
     paused;
     generation = 0;
     retired = false;
@@ -62,9 +98,9 @@ class AccountRequestScheduler {
             throw this.paused;
         const remaining = this.cooldownUntil - performance.now();
         if (remaining > 0)
-            throw new RequestCooldownError(Math.ceil(remaining));
+            throw new RequestCooldownError(Math.ceil(remaining), this.cooldownReason);
     }
-    acquire(signal) {
+    acquire(signal, kind = 'light') {
         return new Promise((resolve, reject) => {
             try {
                 signal.throwIfAborted();
@@ -78,7 +114,7 @@ class AccountRequestScheduler {
                 reject(new Error('账号请求队列已满。'));
                 return;
             }
-            const waiter = { signal, resolve, reject, abort: () => {
+            const waiter = { signal, kind, resolve, reject, abort: () => {
                     const index = this.waiting.indexOf(waiter);
                     if (index < 0)
                         return;
@@ -100,6 +136,11 @@ class AccountRequestScheduler {
         const delay = COOLDOWN_STEPS_MS[this.cooldownStep];
         this.cooldownStep = Math.min(this.cooldownStep + 1, COOLDOWN_STEPS_MS.length - 1);
         const error = new RequestCooldownError(delay);
+        this.cooldownReason = undefined;
+        // Upstream cooling already punctuated the burst; do not immediately re-arm
+        // a local burst cooldown from timestamps collected before the backoff.
+        this.workStarts.length = 0;
+        this.compactionStarts.length = 0;
         this.cooldownUntil = error.deadline;
         this.rejectWaiting(error);
         return error;
@@ -136,7 +177,10 @@ class AccountRequestScheduler {
         // An explicit user confirmation starts a fresh admission epoch; retrying
         // the refused turn must not be stopped by that earlier local penalty.
         this.cooldownUntil = 0;
+        this.cooldownReason = undefined;
         this.cooldownStep = 0;
+        this.workStarts.length = 0;
+        this.compactionStarts.length = 0;
         this.resume();
     }
     retire() {
@@ -148,7 +192,10 @@ class AccountRequestScheduler {
         this.generation++;
         this.nextTokenAt = 0;
         this.cooldownUntil = 0;
+        this.cooldownReason = undefined;
         this.cooldownStep = 0;
+        this.workStarts.length = 0;
+        this.compactionStarts.length = 0;
         this.paused = undefined;
         this.retired = false;
         this.rejectWaiting(new RequestSessionChangedError());
@@ -185,15 +232,59 @@ class AccountRequestScheduler {
             this.timer.unref?.();
             return;
         }
+        const next = this.waiting[0];
+        const now = performance.now();
+        const burst = this.burstCooldownError(next.kind, now);
+        if (burst) {
+            this.armBurstCooldown(burst);
+            return;
+        }
         const waiter = this.waiting.shift();
         waiter.signal.removeEventListener('abort', waiter.abort);
         if (waiter.signal.aborted)
             waiter.reject(new DOMException('请求已取消。', 'AbortError'));
         else {
-            this.nextTokenAt = performance.now() + TOKEN_INTERVAL_MS;
+            this.recordAdmitted(waiter.kind, now);
+            this.nextTokenAt = now + TOKEN_INTERVAL_MS;
             waiter.resolve();
         }
         this.drain();
+    }
+    pruneStarts(list, now, windowMs) {
+        while (list.length && now - list[0] >= windowMs)
+            list.shift();
+    }
+    burstCooldownError(kind, now) {
+        if (kind === 'light')
+            return undefined;
+        if (kind === 'compaction') {
+            this.pruneStarts(this.compactionStarts, now, burstLimits.compactionWindowMs);
+            if (this.compactionStarts.length >= burstLimits.compactionLimit) {
+                return new RequestCooldownError(burstLimits.cooldownMs, COMPACTION_BURST_REASON);
+            }
+        }
+        this.pruneStarts(this.workStarts, now, burstLimits.workWindowMs);
+        if (this.workStarts.length >= burstLimits.workLimit) {
+            return new RequestCooldownError(burstLimits.cooldownMs, WORK_BURST_REASON);
+        }
+        return undefined;
+    }
+    recordAdmitted(kind, now) {
+        if (kind === 'light')
+            return;
+        this.workStarts.push(now);
+        if (kind === 'compaction')
+            this.compactionStarts.push(now);
+    }
+    armBurstCooldown(error) {
+        this.cooldownCount++;
+        this.cooldownReason = error.reason;
+        this.cooldownUntil = error.deadline;
+        // A manual retry after the protective cooldown starts with a fresh burst
+        // window instead of inheriting timestamps that would immediately re-arm it.
+        this.workStarts.length = 0;
+        this.compactionStarts.length = 0;
+        this.rejectWaiting(error);
     }
 }
 // Shared by settings and Host clients, keyed by stable local account identity.

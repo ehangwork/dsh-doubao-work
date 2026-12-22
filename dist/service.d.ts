@@ -2,6 +2,7 @@ import { DockStore } from './store.js';
 import { BrowserLoginManager, type BrowserLoginOptions } from './auth.js';
 import { DoubaoClient, type DoubaoClientOptions } from './doubao/client.js';
 import { checkinWithBrowser, getCheckinStatusWithBrowser } from './doubao/browser-checkin.js';
+import { type RequestBurstLimits } from './doubao/request-scheduler.js';
 import { type WorkTimeouts } from './doubao/work-timeouts.js';
 import { HistoryTransferGate } from './history-transfer.js';
 import type { Account, AccountRequestStatus, ModelConfig, QuotaSummary } from './types.js';
@@ -55,6 +56,8 @@ export interface ServiceOptions {
     transport?: 'auto' | 'direct' | 'bridge';
     /** Persist settings changed from the Web panel next to the state file. Off by default for isolated tests. */
     persistPanelSettings?: boolean;
+    /** Initial local burst-protection thresholds; saved panel values override these when persisted. */
+    requestBurst?: Partial<RequestBurstLimits>;
 }
 export declare class DockService {
     private readonly options;
@@ -64,6 +67,7 @@ export declare class DockService {
     private disposed;
     private desktopSync;
     private autoRestartRunning;
+    private requestBurst;
     private transport;
     private enableImages;
     private readonly persistPanelSettings;

@@ -1,7 +1,22 @@
+export interface RequestBurstLimits {
+    workWindowMs: number;
+    workLimit: number;
+    compactionWindowMs: number;
+    compactionLimit: number;
+    cooldownMs: number;
+}
+export declare const REQUEST_BURST_LIMITS: Readonly<RequestBurstLimits>;
+/** Adjust the local protective thresholds at runtime. These are not upstream quotas. */
+export declare function configureRequestBurstLimits(partial: Partial<RequestBurstLimits>): void;
+export declare function resetRequestBurstLimits(): void;
+/** Current local protective thresholds (copy) for display; reading never admits work. */
+export declare function currentRequestBurstLimits(): RequestBurstLimits;
+export type RequestSchedulerKind = 'light' | 'work' | 'compaction';
 export declare class RequestCooldownError extends Error {
     readonly retryAfterMs: number;
+    readonly reason?: string | undefined;
     readonly deadline: number;
-    constructor(retryAfterMs: number);
+    constructor(retryAfterMs: number, reason?: string | undefined);
     get remainingMs(): number;
 }
 export declare class RequestSessionChangedError extends Error {
@@ -11,7 +26,7 @@ export interface RequestSchedulerControl {
     readonly epoch: number;
     /** Requests still preparing to dispatch must not outlive a cooldown. */
     readonly cooldownVersion: number;
-    acquire(signal: AbortSignal): Promise<void>;
+    acquire(signal: AbortSignal, kind?: RequestSchedulerKind): Promise<void>;
     assertCurrent(epoch: number): void;
     assertAvailable(): void;
     backoff(): RequestCooldownError;

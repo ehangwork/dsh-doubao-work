@@ -36,7 +36,8 @@ export declare class BridgeUnavailableError extends DoubaoError {
     constructor(bridgeState: BridgeDiagnosis | undefined);
 }
 export declare class WorkCooldownError extends DoubaoError {
-    constructor(retryAfterMs: number);
+    readonly reason?: string | undefined;
+    constructor(retryAfterMs: number, reason?: string | undefined);
 }
 /** Reference endpoint measurement; classify only after an actual request rejection.
  * https://github.com/Wahwayhale/dsh-connect-doubao/blob/0b009753d961d0dc86976ed1d060cf32e3797337/src/doubao-shim.ts#L641-L672
@@ -194,6 +195,13 @@ export interface DoubaoClientOptions {
      * it needs no desktop client process, but may be refused by risk control.
      */
     direct?: boolean;
+    /**
+     * With direct mode, keep light account calls on direct HTTPS but force chat,
+     * streaming, compaction and generation work through the signed bridge. Used by
+     * automatic transport selection so heavy requests never silently fall back to
+     * unsigned direct requests when the bridge is unavailable.
+     */
+    heavyViaBridge?: boolean;
     /** @deprecated Legacy fallback values are treated as strict; unsigned fallback is removed. */
     bridgePolicy?: 'strict' | 'fallback';
     bridgePort?: number;
@@ -225,6 +233,8 @@ export declare class DoubaoClient {
     private readonly identity?;
     private readonly bridgeEnabled;
     private readonly requestForTests?;
+    private readonly directTransport?;
+    private readonly heavyViaBridge;
     private readonly bridgePort;
     private readonly autoRestartRunning?;
     private readonly bridgePrepareTimeoutMs;
@@ -235,10 +245,17 @@ export declare class DoubaoClient {
     private readonly bridgeChatKeys;
     private readonly responseCooldowns;
     private readonly generationLifecycle?;
+    private readonly accountId?;
+    private lastRequestKind;
+    private lastDispatchTransport?;
+    private readonly riskRecorded;
     private blocked?;
     private blockedUntil?;
     constructor(options: ClientOptions);
     private assertCurrent;
+    /** Heavy work never silently falls back to the unsigned direct transport. */
+    private usesBridge;
+    private directFetchFor;
     private lifecycle;
     private safe;
     private cooldown;
@@ -273,6 +290,9 @@ export declare class DoubaoClient {
      */
     private bridgeUnavailable;
     private assertRequestAdmission;
+    private transportFor;
+    private noteCooldown;
+    private noteRisk;
     private bridgeFailure;
     private signedRequest;
     private requestViaBridge;
