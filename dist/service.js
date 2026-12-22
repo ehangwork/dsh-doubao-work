@@ -433,7 +433,7 @@ export class DockService {
         const port = this.options.clientOptions?.bridgePort ?? DEFAULT_BRIDGE_PORT;
         const ready = await ensureBridge(port, { signal, interactive: false, autoRestartRunning: this.autoRestartRunning });
         if (!ready)
-            throw new Error('豆包桌面客户端未运行或没有开启调试端口。请启动豆包客户端后重试。');
+            throw new HttpError(503, '豆包桌面客户端未运行或没有开启调试端口。请启动豆包客户端后重试。', 'DESKTOP_NOT_RUNNING');
         // A launch can expose the debug port before the renderer has issued its
         // own API requests. Wait for that identity before snapshotting the session.
         const signerReady = await waitForDesktopSignerReady(port, { signal, timeoutMs: 20_000 });

@@ -55,3 +55,33 @@ test('a desktop signer that never becomes ready fails the manual refresh clearly
   assert.equal(failed.detail, '豆包桌面客户端已连接，但工作页面在 20 秒内未就绪。请确认客户端已登录并打开工作页面后重试同步。')
   assert.equal(store.snapshot().activeAccountId !== null, true, 'the saved session must remain usable after a failed manual refresh')
 })
+
+test('an unavailable desktop client gives the manual refresh an explicit error instead of the generic service failure', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'doubao-sync-not-running-'))
+  const store = new DockStore(directory)
+  store.saveSession(
+    { cookie: 'sessionid=not-running-fixture', userAgent: 'Test Agent', capturedAt: '2026-12-22T00:00:00.000Z' },
+    { userId: 'not-running-user' }, '未运行测试账号', 'local',
+  )
+  bridgeMocks.ensureBridge.mockReset()
+  bridgeMocks.waitForDesktopSignerReady.mockReset()
+  bridgeMocks.ensureBridge.mockResolvedValue(false)
+  const service = new DockService({ store, transport: 'bridge' })
+  t.onTestFinished(async () => {
+    await service.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  await assert.rejects(service.refreshFromPanel(), (error: unknown) => {
+    assert.ok(error instanceof Error)
+    assert.equal((error as Error & { status?: number }).status, 503)
+    assert.equal((error as Error & { code?: string }).code, 'DESKTOP_NOT_RUNNING')
+    assert.match(error.message, /未运行或没有开启调试端口/)
+    return true
+  })
+  expect(bridgeMocks.waitForDesktopSignerReady).not.toHaveBeenCalled()
+  const failed = store.snapshot().activities[0]
+  assert.ok(failed)
+  assert.equal(failed.action, 'account.desktop')
+  assert.equal(failed.status, 'error')
+  assert.equal(failed.detail, '豆包桌面客户端未运行或没有开启调试端口。请启动豆包客户端后重试。')
+})

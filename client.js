@@ -575,6 +575,15 @@ window.__ModuleLoader__.load({
       if (storage === 'local-owner-only-file-aes-gcm') return '仅本机账号可读（AES-GCM）'
       return storage ? String(storage) : '—'
     }
+    function diagnosticLoginText(report) {
+      const hasAccount = Boolean(report) && typeof report.accountCount === 'number' && report.accountCount > 0
+      const state = report && report.loginState
+      if (state === 'starting' || state === 'waiting') return '验证中'
+      if (state === 'error') return '上次同步失败'
+      if (state === 'cancelled') return '已取消'
+      if (state === 'success') return '登录态已确认'
+      return hasAccount ? '已保存登录态' : '空闲'
+    }
     function diagnosticsRows(report) {
       if (!report || typeof report !== 'object') return []
       const bridge = report.bridge && typeof report.bridge === 'object' ? report.bridge : null
@@ -590,7 +599,7 @@ window.__ModuleLoader__.load({
         { label: '请求调度', value: `${typeof report.pausedAccountCount === 'number' ? report.pausedAccountCount : '—'} 个暂停 · ${typeof report.coolingAccountCount === 'number' ? report.coolingAccountCount : '—'} 个冷却等待`, sub: `账号池：${typeof report.accountPoolCount === 'number' ? report.accountPoolCount : '—'} 个账号` },
         { label: '账号切换', value: report.accountSwitchSupported ? (report.autoSwitch ? '自动选择已开启' : '支持，未开启自动选择') : '当前不支持多账号切换' },
         { label: '工作模型', value: `${typeof report.enabledModelCount === 'number' ? report.enabledModelCount : '—'} / ${typeof report.modelCount === 'number' ? report.modelCount : '—'} 已启用`, sub: `目录来源：${sources || '—'}` },
-        { label: '登录流程', value: loginLabel(report.loginState) },
+        { label: '登录态', value: diagnosticLoginText(report) },
         { label: '存储保护', value: storageLabel(report.storage) },
         { label: '签名桥', value: bridgeText },
         { label: '工具执行', value: report.toolExecution === 'harness-declared-tools-only' ? '仅使用 Harness 声明的工具' : '由 Harness 管理' },
@@ -612,6 +621,18 @@ window.__ModuleLoader__.load({
     }
     function backupFileText(backup) {
       return JSON.stringify(backup, null, 2) + '\n'
+    }
+    function accountContextChanged(previous, next) {
+      const previousId = previous && previous.account && previous.account.id ? previous.account.id : null
+      const nextId = next && next.account && next.account.id ? next.account.id : null
+      return !previous || previousId !== nextId
+    }
+    function accountSwitchWarning(accountId, activeId, unsavedModels) {
+      return unsavedModels && accountId !== activeId ? '当前有未保存的模型修改，切换账号会放弃这些修改，继续吗？' : ''
+    }
+    function accountRemoveConfirmMessage(account, activeId, unsavedModels) {
+      const extra = unsavedModels && account.id === activeId ? ' 当前有未保存的模型修改，移除当前账号会放弃这些修改。' : ''
+      return `确定移除账号「${account.label}」吗？该账号的本地登录态、模型偏好和缓存数据将被清除；其他账号不受影响。${extra}`
     }
 
     function ConfirmationDock(props) {
@@ -1038,7 +1059,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function AccountsCard({ state, onState }) {
+    function AccountsCard({ state, onState, unsavedModels = false }) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState(null)
       const [editingId, setEditingId] = useState(null)
@@ -1062,6 +1083,8 @@ window.__ModuleLoader__.load({
 
       const activate = async (account, syncDesktop) => {
         if (busy) return
+        const warning = accountSwitchWarning(account.id, activeId, unsavedModels)
+        if (warning && !askConfirm(warning)) return
         if (syncDesktop) {
           if (!desktopSwitchSupported || !account.verified) return
           if (!askConfirm(`将在豆包客户端账号菜单中切换到「${account.label}」，客户端页面可能刷新。继续吗？`)) return
@@ -1118,7 +1141,7 @@ window.__ModuleLoader__.load({
 
       const remove = async account => {
         if (busy) return
-        if (!askConfirm(`确定移除账号「${account.label}」吗？该账号的本地登录态、模型偏好和缓存数据将被清除；其他账号不受影响。`)) return
+        if (!askConfirm(accountRemoveConfirmMessage(account, activeId, unsavedModels))) return
         setBusy(`remove:${account.id}`)
         setNotice(null)
         try {
@@ -1387,6 +1410,8 @@ window.__ModuleLoader__.load({
       const manualQuotaSeq = useRef(0)
       const activeAccountId = state && state.account ? state.account.id : null
       const activeAccountRef = useRef(null)
+      const stateRef = useRef(null)
+      stateRef.current = state
 
       useEffect(() => {
         activeAccountRef.current = activeAccountId
@@ -1547,6 +1572,8 @@ window.__ModuleLoader__.load({
           setTimeoutDraft(timeoutDraftFrom(data.workTimeouts))
           setTimeoutNotice(null)
           setTimeoutConflict(false)
+          activeAccountRef.current = data.account ? data.account.id : null
+          if (data.account) void refreshQuota(false)
           setNotice({ tone: 'ok', text: '已重新同步登录态并刷新模型目录。' })
         } catch (error) {
           if (!alive.current) return
@@ -1849,17 +1876,21 @@ window.__ModuleLoader__.load({
 
       const applyAccountState = next => {
         if (!next || typeof next !== 'object') return
+        const accountChanged = accountContextChanged(stateRef.current, next)
+        stateRef.current = next
         activeAccountRef.current = next.account ? next.account.id : null
         setState(next)
-        setModelDraft(modelDraftFrom(next))
-        setModelEditingId(null)
-        setModelNotice(null)
-        setModelConflict(false)
-        setLastModelTest(null)
-        setQuotaError('')
-        setCheckinError('')
-        setCheckinAction(null)
-        setNotice(null)
+        if (accountChanged) {
+          setModelDraft(modelDraftFrom(next))
+          setModelEditingId(null)
+          setModelNotice(null)
+          setModelConflict(false)
+          setLastModelTest(null)
+          setQuotaError('')
+          setCheckinError('')
+          setCheckinAction(null)
+          setNotice(null)
+        }
       }
 
       if (!state || !draft || !modelDraft || !timeoutDraft) {
@@ -1917,7 +1948,7 @@ window.__ModuleLoader__.load({
           h(StatCard, { label: '工作模型', value: modelCard.value, sub: modelCard.sub }),
           h(StatCard, { label: '最近同步', value: syncCard.value, sub: syncCard.sub }),
         ),
-        h(AccountsCard, { state, onState: applyAccountState }),
+        h(AccountsCard, { state, onState: applyAccountState, unsavedModels: modelsDirty }),
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
             h('div', { className: 'dw-card-title' }, '连接与设置'),
@@ -2108,7 +2139,8 @@ window.__ModuleLoader__.load({
       selectedProviderOf, composerCreditsSnapshot, confirmationView, confirmationQueue, ConfirmationDock, transportLabel, transportDesc,
       cloneModels, modelDraftFrom, modelForSave, moveModel, modelSourceText, modelTestCapabilities, defaultModelTestCapability,
       modelTestResultText, timeoutDraftFrom, timeoutDraftDirty, timeoutChangesFromDraft, validateTimeoutDraft,
-      bridgeStatusLabel, storageLabel, diagnosticsRows, askConfirm, backupFilename, accountRequestText, backupFileText, MODEL_TAGS: null, CSS, ROUTE,
+      bridgeStatusLabel, storageLabel, diagnosticLoginText, diagnosticsRows, askConfirm, backupFilename, accountRequestText, backupFileText,
+      accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage, MODEL_TAGS: null, CSS, ROUTE,
     } }
   },
 })

@@ -284,7 +284,7 @@ test('work timeout drafts validate integer ranges and reject a total shorter tha
 })
 
 test('diagnostics rows show safe operational fields and omit credential bindings and identities', () => {
-  const { diagnosticsRows, bridgeStatusLabel, storageLabel } = client.__test
+  const { diagnosticsRows, diagnosticLoginText, bridgeStatusLabel, storageLabel } = client.__test
   const report = {
     plugin: 'dsh-doubao-work', version: '0.1.0', platform: 'darwin', runtime: 'v24', accountCount: 2,
     pausedAccountCount: 1, coolingAccountCount: 1, autoSwitch: true, accountSwitchSupported: true, accountPoolCount: 2,
@@ -307,10 +307,17 @@ test('diagnostics rows show safe operational fields and omit credential bindings
   assert.match(text, /客户端未开启调试端口/)
   assert.match(text, /端口 9222/)
   assert.match(text, /仅使用 Harness 声明的工具/)
+  assert.match(text, /"label":"登录态","value":"已保存登录态"/)
+  assert.doesNotMatch(text, /待同步/)
   assert.equal(bridgeStatusLabel('ready'), '签名桥连接正常')
   assert.match(bridgeStatusLabel('probe-failed'), /无法确认/)
   assert.equal(storageLabel('local-owner-only-file-dpapi'), '仅本机账号可读（Windows DPAPI）')
   assert.deepEqual(diagnosticsRows(null), [])
+  assert.equal(diagnosticLoginText({ accountCount: 1, loginState: 'idle' }), '已保存登录态')
+  assert.equal(diagnosticLoginText({ accountCount: 1, loginState: 'success' }), '登录态已确认')
+  assert.equal(diagnosticLoginText({ accountCount: 1, loginState: 'waiting' }), '验证中')
+  assert.equal(diagnosticLoginText({ accountCount: 1, loginState: 'error' }), '上次同步失败')
+  assert.equal(diagnosticLoginText({ accountCount: 0, loginState: 'idle' }), '空闲')
 })
 
 test('confirmation helper requires explicit consent before destructive or replacing actions', () => {
@@ -335,4 +342,26 @@ test('account backup helpers format filenames, request state labels and download
   const backup = { format: 'dsh-doubao-dock.accounts', version: 1, accounts: [{ label: '测试', session: { cookie: 'x' } }] }
   assert.equal(backupFileText(backup), JSON.stringify(backup, null, 2) + '\n')
   assert.deepEqual(JSON.parse(backupFileText(backup)), backup)
+})
+
+test('account operations preserve unsaved model drafts unless the active account changes', () => {
+  const { accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage } = client.__test
+  const a = { account: { id: 'acct-a' }, modelRevision: 3, models: [] }
+  const aRenamed = { account: { id: 'acct-a', label: '改名' }, modelRevision: 3, models: [{ id: 'draft' }] }
+  const b = { account: { id: 'acct-b' }, modelRevision: 3, models: [] }
+  assert.equal(accountContextChanged(a, aRenamed), false)
+  assert.equal(accountContextChanged(a, b), true)
+  assert.equal(accountContextChanged(a, { account: null }), true)
+  assert.equal(accountContextChanged(null, a), true)
+  assert.equal(accountContextChanged(null, { account: null }), true)
+
+  assert.equal(accountSwitchWarning('acct-b', 'acct-a', true), '当前有未保存的模型修改，切换账号会放弃这些修改，继续吗？')
+  assert.equal(accountSwitchWarning('acct-a', 'acct-a', true), '')
+  assert.equal(accountSwitchWarning('acct-b', 'acct-a', false), '')
+
+  const activeWarning = accountRemoveConfirmMessage({ id: 'acct-a', label: '账号A' }, 'acct-a', true)
+  assert.match(activeWarning, /确定移除账号「账号A」吗/)
+  assert.match(activeWarning, /当前有未保存的模型修改，移除当前账号会放弃这些修改/)
+  assert.doesNotMatch(accountRemoveConfirmMessage({ id: 'acct-a', label: '账号A' }, 'acct-a', false), /未保存的模型修改/)
+  assert.doesNotMatch(accountRemoveConfirmMessage({ id: 'acct-b', label: '账号B' }, 'acct-a', true), /未保存的模型修改/)
 })
