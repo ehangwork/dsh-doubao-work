@@ -1,0 +1,84 @@
+{
+  "name": "dsh-doubao-work",
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.18.3",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "displayName": "豆包工作桥 · Doubao Work Bridge",
+  "description": "把本机已登录的豆包桌面客户端的工作模型接入 DeepSeek Harness：只提供工作模型能力（流式、可见思考、图片输入、工具调用），项目上下文与工具执行仍在 Harness 内完成。基于 MIT 许可的 dsh-doubao-dock@0.11.0 精简改造。",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "dist",
+    "client.js",
+    "cordis.patch.yml",
+    "icons",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.9.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev:desktop-login": "node --import tsx scripts/dev-desktop-login.ts",
+    "dev:service-sync": "node --import tsx scripts/dev-service-sync.ts",
+    "dev:live-call": "node --import tsx scripts/dev-live-call.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "doubao",
+    "doubao-work",
+    "llm-adapter"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    }
+  },
+  "icon": "icons/dsh-doubao-dock-128.png"
+}
