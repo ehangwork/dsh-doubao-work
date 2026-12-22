@@ -265,7 +265,7 @@ export class DockService {
     // No browser-login UI exists in this fork. On a fresh store, pick up the
     // desktop client's login in the background so the provider has a catalog
     // before the Host asks for its models.
-    if(!account)void this.ensureDesktopAccount().catch(error=>{try{this.recordError('desktop.sync',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}})
+    if(!account)void this.ensureDesktopAccount().catch(error=>{try{this.recordError('account.desktop',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}})
     }catch(error){
       this.disposed=true;this.lifecycleController.abort();clearInterval(this.checkinTimer)
       for(const binding of this.schedulerBindings.values())binding.unsubscribe()
@@ -285,7 +285,9 @@ export class DockService {
   getAccount=():Account|undefined=>{const account=this.store.account();if(account&&!this.disposed)this.bindScheduler(account);return account}
   /** Lean view consumed by the Web settings panel. Never returns cookies or request secrets. */
   panelSnapshot():Record<string,unknown>{
-    const account=this.getAccount(),models=this.getModels(),state=this.store.snapshot('activities','quota','checkins','checkinChecks','autoCheckin','modelRevision','workTimeouts'),work=models.filter(model=>model.id!=='image-gen')
+    const account=this.getAccount(),models=this.getModels(),state=this.store.snapshot('accounts','activeAccountId','autoSwitch','accountPoolIds','activities','quota','checkins','checkinChecks','autoCheckin','modelRevision','workTimeouts'),work=models.filter(model=>model.id!=='image-gen')
+    const accountRequests=this.accountRequests(state.accounts)
+    const accounts=state.accounts.map(row=>({id:row.id,label:row.label,source:row.source,createdAt:row.createdAt,capturedAt:row.session.capturedAt,verified:Boolean(row.identity?.userId),request:accountRequests[row.id]??null}))
     const quota=account?state.quota[account.id]??null:null
     const checkin=account?state.checkins[account.id]??null:null
     const checkinCheck=account?state.checkinChecks[account.id]??null:null
@@ -293,6 +295,13 @@ export class DockService {
     return{
       ok:true,provider:'doubao',version:VERSION,
       account:account?{id:account.id,label:account.label,source:account.source,capturedAt:account.session.capturedAt,userId:account.identity?.userId,nickname:account.identity?.nickname}:null,
+      activeAccountId:state.activeAccountId,
+      accounts,
+      autoSwitch:state.autoSwitch&&this.accountSwitchingSupported,
+      accountSwitchSupported:this.accountSwitchingSupported,
+      desktopAccountSwitchSupported:this.desktopAccountSwitchSupported,
+      accountPoolIds:state.accountPoolIds,
+      ...(!this.accountSwitchingSupported?{accountSwitchUnsupportedReason:ACCOUNT_SWITCH_UNSUPPORTED_REASON}:{}),
       loginState:this.login.status().state,
       connection:{transport:this.transport,directActive:this.directEnabled(),bridgePort:this.options.clientOptions?.bridgePort??DEFAULT_BRIDGE_PORT},
       settings:{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning,persisted:this.persistPanelSettings},
@@ -337,10 +346,20 @@ export class DockService {
   /** Manual refresh button: reread disk cookies (direct / auto) or resync through the client bridge. */
   async refreshFromPanel(signal:AbortSignal=this.signal):Promise<Record<string,unknown>>{
     if(this.disposed)throw new HttpError(409,'插件已停用。','DISPOSED')
-    if(this.transport!=='bridge'){
-      try{await this.syncDiskAccount(signal)}
-      catch(error){this.recordError('desktop.sync.disk',error,{category:'account',source:'manual'});if(this.transport==='direct')throw error;await this.syncDesktopAccount(signal)}
-    }else await this.syncDesktopAccount(signal)
+    let failureRecorded=false
+    try{
+      if(this.transport!=='bridge'){
+        try{await this.syncDiskAccount(signal)}
+        catch(error){
+          this.recordError('account.desktop.disk',error,{category:'account',source:'manual'})
+          if(this.transport==='direct'){failureRecorded=true;throw error}
+          await this.syncDesktopAccount(signal)
+        }
+      }else await this.syncDesktopAccount(signal)
+    }catch(error){
+      if(!failureRecorded)this.recordError('account.desktop',error,{category:'account',source:'manual'})
+      throw error
+    }
     return this.panelSnapshot()
   }
   /** Reuse the already logged-in desktop client. No browser window, no QR code. */
@@ -351,7 +370,8 @@ export class DockService {
     if(!ready)throw new Error('豆包桌面客户端未运行或没有开启调试端口。请启动豆包客户端后重试。')
     // A launch can expose the debug port before the renderer has issued its
     // own API requests. Wait for that identity before snapshotting the session.
-    await waitForDesktopSignerReady(port,{signal,timeoutMs:20_000})
+    const signerReady=await waitForDesktopSignerReady(port,{signal,timeoutMs:20_000})
+    if(!signerReady)throw new HttpError(503,'豆包桌面客户端已连接，但工作页面在 20 秒内未就绪。请确认客户端已登录并打开工作页面后重试同步。','DESKTOP_NOT_READY')
     const snapshot=await readDesktopSignerSession(port,signal)
     const desktop=findDesktopIdentity()
     if(!desktop)throw new Error('未找到豆包桌面客户端设备身份。请先启动并登录一次豆包客户端。')
@@ -459,7 +479,7 @@ export class DockService {
         if(existing&&this.transport!=='bridge'){
           try{return await this.syncDiskAccount(this.signal)}
           catch(error){
-            this.recordError('desktop.sync.disk',error,{category:'account',source:'auto'})
+            this.recordError('account.desktop.disk',error,{category:'account',source:'auto'})
             if(this.transport==='direct')throw error
           }
         }
@@ -469,7 +489,7 @@ export class DockService {
       pending=syncing()
         .catch(error=>{
           // A stale but still usable saved session beats breaking every call.
-          if(this.getAccount()){try{this.recordError('desktop.sync',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}return this.getAccount()}
+          if(this.getAccount()){try{this.recordError('account.desktop',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}return this.getAccount()}
           throw error
         })
         .finally(()=>{if(this.desktopSync===pending)this.desktopSync=undefined})

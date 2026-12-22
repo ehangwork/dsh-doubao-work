@@ -64,12 +64,31 @@
 
 在模型选择器里选一个工作模型即可对话（建议先试 `auto_tier_fast` /「较快」）。
 
+### 首次同步与风控验证
+
+- **首次同步等待就绪**：桌面客户端刚启动时，调试端口可能先于登录页请求就绪。插件会等待页面发出带完整
+  工作请求参数的签名请求（最多 20 秒）后再读取登录态和模型目录；超时会明确提示「工作页面在 20 秒内
+  未就绪」、记录同步失败并保留已保存账号，不会继续用残缺身份抓目录。
+- **风控验证等待与继续**：豆包明确拒绝请求（`RISK_CHALLENGE`）且尚未产生任何可见输出时，本轮不再直接
+  以冷却错误结束，而是在输入框上方显示「豆包安全验证」卡片，提示到官方客户端工作页查看并在需要时手动
+  完成验证。点击「已完成验证，继续」后，插件重新读取当前登录态、解除该账号的本地验证暂停与这次 429
+  冷却，并重试原请求；「停止本轮」、取消或超时则保持原失败。已开始输出或结果不确定的请求不会自动重放。
+  并发的同账号请求若被冷却拒绝但该账号已进入验证暂停，也会一起等待同一张验证卡。
+- **确认卡队列与轮询**：同一会话有多条待确认请求时，卡片显示当前请求并提示剩余数量与后续标题；页面隐藏
+  时暂停轮询，回到前台立即刷新。安全验证卡片最长等待 30 分钟，可随时停止。
+
 ## 可视化设置面板
 
 入口：DeepSeek Harness → 设置 → **豆包工作**（在「WorkBuddy」与「归档会话」之间）。
 
 - **查看**：当前账号与登录态来源、传输方式是否直连生效、工作模型启用数 / 开启图片输入数、
   最近同步时间、模型目录（启用、图片、思考、工具、订阅专享标记、计费倍率）以及最近 12 条活动。
+- **账号管理**：列出全部已保存账号（来源、同步时间、请求暂停 / 冷却状态）并标记当前账号；支持本地切换
+  「设为当前」、改名、带确认的移除；`accountSwitchSupported` 开启时可设置自动选择开关与参与账号池（自动
+  选择开启时至少保留一个入池账号）；支持「同步到豆包」（确认后通过官方客户端账号菜单切换并核对身份，
+  仅 `desktopAccountSwitchSupported` 且账号已验证身份时可用）；「导出备份」下载包含登录 Cookie 的 JSON
+  文件，「导入备份」在确认后上传文件并逐一验证会话、新增或更新对应账号。备份文件请妥善保管，不要分享。
+  当前生产连接下自动选择通常不可用，面板会显示不可用原因并禁用它，手动切换不受影响。
 - **实时积分**：显示官方套餐名、可用积分、七天内到期积分，以及套餐积分 / 活动赠送额度等明细窗口的
   剩余额度、已用进度与重置时间；面板打开期间每 30 秒自动刷新，也可点「刷新积分」立即强制读取。
   积分来自当前登录账号的官方额度接口，只读展示，不修改账号设置。
@@ -87,9 +106,24 @@
 - 面板保存的三个选项写入 `~/.config/dsh-doubao-work/runtime-settings.json`，重启后优先于
   `cordis.patch.yml` / 插件 Config 里的默认值；Config 仍作为未保存过时的默认来源。
   `enabled` 开关不在此面板内，仍在插件管理里启停：插件停用后本面板也会随模块卸载而消失。
-- 面板 API 挂在宿主已鉴权的 `/plugins/dsh-doubao-work/*` 上：`GET /state`、`POST /settings`、
+- **模型管理**：模型目录每行可启停、上移 / 下移、展开编辑名称、工作模型 Key、上下文长度、输出上限、思考
+  模式以及图片 / 思考 / 工具能力；保存时保留目录中的隐藏元数据（角标、倍率、推理档位、订阅要求等），并
+  携带 `expectedRevision` 与当前账号绑定防止覆盖他人修改。支持撤销、重新加载、刷新模型目录（可能启动
+  豆包客户端）以及按能力运行模型测试（文本 / 图片输入 / 思考 / 生图；会发起一次真实请求并可能消耗积分）。
+  保存或测试遇到配置版本冲突时提示并可直接加载最新配置。测试只针对已保存配置，未保存修改时会禁用测试。
+- **工作超时**：可调整首段响应超时（1–3600 秒）、空闲超时（1–3600 秒）和单次任务总时限（1–240 分钟），
+  总时限不能短于前两项；保存使用条件更新，其他页面已修改时提示冲突并保留草稿、可重新加载最新设置。
+- **诊断与维护**：可折叠诊断摘要只展示安全运行字段（版本、平台、账号数、暂停 / 冷却计数、模型数与来源、
+  登录流程、存储保护、最近签名桥状态、工具执行边界），不展示 Cookie、UA、账号 ID 或凭据绑定细节；支持
+  刷新诊断。最近活动卡片提供带确认的「清空活动」。
+- **面板 API** 挂在宿主已鉴权的 `/plugins/dsh-doubao-work/*` 上：`GET /state`、`POST /settings`、
   `POST /refresh`、`GET /quota`、`POST /quota/refresh`、`POST /checkin`、`POST /checkin/status`、
-  `POST /checkin/settings`、`GET /confirmation`、`POST /confirmation/answer`。所有响应均不返回 Cookie、UA 等凭据内容；`/settings` 仅接收
+  `POST /checkin/settings`、`GET /confirmation`、`POST /confirmation/answer`、`POST /models/save`、
+  `POST /models/discover`、`POST /models/test`、`POST /work-timeouts`、`POST /activities/clear`、
+  `GET /diagnostics`、`POST /accounts/activate`、`POST /accounts/save`、`POST /accounts/remove`、
+  `POST /accounts/auto-switch`、`POST /accounts/export`、`POST /accounts/import-file`。除显式导出接口
+  `/accounts/export` 返回备份所需的会话 Cookie 外，其余响应均不返回 Cookie、UA 等凭据内容；
+  导入接口的请求体上限放宽到备份大小限制，其他接口仍限制 32 KiB；`/settings` 仅接收
   `transport`、`enableImages`、`autoRestartRunning` 三个字段，签到接口只操作当前账号，
   不接受页面指定账号 ID。
 
@@ -124,7 +158,7 @@
 - 经 adapter 层真实调用：`auto_tier_fast` 流式返回「1+1 等于 2。」（约 3 秒）。
 - 工具调用：声明 `read_file` 后，`auto_tier_fast` 输出 `read_file` 的 `tool-call`（`finish: tool-calls`）。
 - 图片输入：上传 160×120 红色 PNG，`auto_tier_fast` 回答「红色」。
-- `pnpm typecheck`、`pnpm build`、`pnpm test`：1973 passed / 9 skipped（94 文件；已删掉上游 UI、发布、
+- `pnpm typecheck`、`pnpm build`、`pnpm test`：2010 passed / 9 skipped（99 文件；已删掉上游 UI、发布、
   浏览器登录流程测试；新增 Cookie 解密、面板设置、面板积分/签到接口、输入框积分条与前端展示逻辑测试）。
 - 可视化面板（2026-12-21 20:24–20:27，桌面宿主设置窗口）：设置 → 豆包工作 可打开，显示账号
   「七年择夏瑾凉安」、直连生效、21 / 22 启用、21 个开启图片、模型目录与最近活动；
@@ -154,6 +188,17 @@
   `server_option.{callback_id,scene,params.approve}`；仅上传结果或仅调用带通用包装的后台 RPC 都不足以
   续流，必须按客户端原样提交原始载荷并上传 `upload_ask_human_warn_result`。离线测试覆盖允许/拒绝映射、
   `REQUIRE_ESCALATED` 原始载荷与回调上传、重复帧、失败兜底、宿主挂起确认的会话隔离/超时/中止。
+- 风控验证等待、首次同步就绪等待、模型 / 超时 / 诊断 / 清理与确认卡队列（2026-12-22）：新增
+  `tests/adapter-verification-wait.test.ts`、`tests/desktop-signer-ready.test.ts`、
+  `tests/desktop-sync-ready-timeout.test.ts`、`tests/panel-maintenance.test.ts` 并扩展
+  `tests/panel-client.test.ts` 等覆盖等待与重试边界、浏览器登录态文案、错误码保留、模型字段保留与冲突、
+  超时条件更新与冲突、诊断脱敏、确认队列与确认暂停。另在临时测试页用真实 React + 无头 Chrome 驱动
+  `SettingsPage` 与 `ConfirmationDock`，验证了模型启停 / 冲突重载 / 思考测试 / 目录刷新、工作超时
+  冲突、诊断脱敏、确认后清空活动、确认卡队列切换以及页面隐藏时停止轮询、恢复可见后立即刷新。
+- 多账号面板（2026-12-22）：新增 `tests/panel-accounts.test.ts` 覆盖安全账号快照、本地切换、改名、
+  自动选择与账号池校验、显式备份导出（含超过 32 KiB 请求体的导入）、导入结果摘要、移除当前 / 非当前账号
+  且凭据不泄露；并在临时测试页用真实 React + 无头 Chrome 验证账号列表、自动选择 / 池锁定、本地切换、
+  同步到豆包确认、行内改名、真实文件下载导出、文件上传导入（确认提示与结果摘要）、移除到空账号未登录状态。
 
 未验证：
 
@@ -167,7 +212,13 @@
   当前机器的状态已同步过，之后可以完全不启动客户端。
 - 没有在真实账号上再次提交今日签到领取（官方活动已确认今日已签到，不应重复领取）；签到提交成功、重复
   点击幂等、未确认屏障、确认后重试、自动签到开关与防重复领取由离线注入测试覆盖。每日 09:00 自动补签
-  的真实定时触发未在官方页面实测。
+ 的真实定时触发未在官方页面实测。
+- 风控验证等待（卡片 → 官方页面验证 → 点击继续重读登录态 → 重试原请求）与首次同步 20 秒超时提示
+  目前只有离线 / 组件测试覆盖，尚未在完整重启后的真实桌面宿主里触发一次真实风控验证；超时路径的真实
+  20 秒等待也未在真实客户端上复现。
+- 多账号的「同步到豆包」真实菜单切换与「导入备份」真实浏览器会话验证尚未在真实桌面客户端 / 真实账号上
+  端到端实测；目前由离线服务测试、面板 HTTP 测试和模拟接口的组件交互测试覆盖。自动选择账号在生产共享
+  签名桥下默认不可用。
 - 真实端到端只验证了 `REQUIRE_ESCALATED`（scene 2）确认卡；`PRE_TOOL_CALL_SAFETY`（scene 11）等需要
   额外授权选择或目录选择的卡片尚未实测，仍可能回退到报错。官方客户端内部入口随客户端升级可能变化。
 - Windows / Linux 未实测。
@@ -175,11 +226,13 @@
 ## 与上游 dsh-doubao-dock@0.11.0 的差异
 
 - 去掉：上游 Web 设置面板（263KB 的 `client.js`）、`/plugins/dsh-doubao-dock/*` 全量路由、
-  浏览器扫码登录入口、账号池 / 账号备份 UI 入口（相关底层模块暂未删除，但已没有对外路由）、
+  浏览器扫码登录入口、上游完整账号池 UI（已补回精简的多账号列表、切换、自动选择开关 / 池与备份导入导出）、
   上游 docs / 发布脚本 / 测试。
 - 重新加入：精简的 `client.js`（`dsh.client` Web 入口，React 组件 + `settings.section` slot），
-  单账号的实时积分卡片（30 秒自动/手动刷新、额度明细）与签到卡片（立即签到、只读核对、每日自动签到），
-  以及 `/plugins/dsh-doubao-work/{state,settings,refresh,quota,quota/refresh,checkin,checkin/status,checkin/settings}`
+  当前账号的实时积分卡片（30 秒自动/手动刷新、额度明细）与签到卡片（立即签到、只读核对、每日自动签到），
+  模型目录编辑 / 测试 / 刷新、工作超时、诊断摘要与活动清理，以及
+  精简多账号列表 / 切换 / 备份导入导出，以及
+  `/plugins/dsh-doubao-work/{state,settings,refresh,quota,quota/refresh,checkin,checkin/status,checkin/settings,confirmation,confirmation/answer,models/save,models/discover,models/test,work-timeouts,activities/clear,diagnostics,accounts/activate,accounts/save,accounts/remove,accounts/auto-switch,accounts/export,accounts/import-file}`
   面板接口；`/settings` 仅覆盖 transport / 图片 / 自动重启三项设置。
 - 增加：`readDesktopSignerSession`（CDP 读桌面登录态 + `brief_list` 真实请求参数、设备与 UA）、
   `DockService.ensureDesktopAccount`（懒加载同步、并发去重、6 小时刷新、失败回退旧账号）、

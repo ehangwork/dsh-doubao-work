@@ -122,6 +122,63 @@ window.__ModuleLoader__.load({
 .dw-center .dw-notice{margin:0}
 .dw-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:4px}
 .dw-toolbar-note{font-size:12px;color:var(--dw-muted);line-height:1.5;word-break:break-all}
+.dw-btn-sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.dw-icon-btn{appearance:none;font:inherit;font-size:13px;font-weight:600;color:var(--dw-secondary);background:var(--dw-row);border:1px solid var(--dw-line);border-radius:8px;width:28px;height:30px;cursor:pointer;padding:0}
+.dw-icon-btn:hover:not(:disabled){color:var(--dw-ink);background:color-mix(in srgb,var(--dw-ink) 5%,var(--dw-row))}
+.dw-icon-btn:disabled{opacity:.4;cursor:not-allowed}
+.dw-model-actions{flex:none;display:flex;align-items:center;gap:7px}
+.dw-model.editing{border-bottom:none}
+.dw-model-editor{padding:4px 18px 14px;border-bottom:1px solid var(--dw-divider);background:color-mix(in srgb,var(--dw-ink) 2%,transparent)}
+.dw-model-editor:last-child{border-bottom:none}
+.dw-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding-top:8px}
+.dw-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--dw-secondary)}
+.dw-field-wide{grid-column:1/-1}
+.dw-input{font:inherit;font-size:13px;color:var(--dw-ink);background:var(--dw-row);border:1px solid var(--dw-line);border-radius:9px;padding:8px 10px;width:100%;outline:none}
+.dw-input:focus-visible,.dw-timeout-input:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--dw-accent) 25%,transparent);border-color:var(--dw-accent)}
+.dw-input:disabled{opacity:.55}
+.dw-editor-switches{grid-column:1/-1;display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding-top:2px}
+.dw-check{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dw-secondary)}
+.dw-model-meta-line{margin-top:8px;font-size:11.5px;color:var(--dw-muted);word-break:break-word}
+.dw-test-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.dw-test-pick{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--dw-secondary)}
+.dw-test-pick .dw-select{min-width:130px;padding:5px 9px;font-size:12px;border-radius:8px}
+.dw-test-hint{margin-top:7px;font-size:11.5px;color:var(--dw-muted);line-height:1.55}
+.dw-inline-result{margin-top:8px;padding:7px 10px;border-radius:8px;font-size:12px;line-height:1.55;word-break:break-word;border:1px solid var(--dw-divider)}
+.dw-inline-result.ok{color:var(--dw-success);border-color:color-mix(in srgb,var(--dw-success) 26%,transparent);background:color-mix(in srgb,var(--dw-success) 8%,transparent)}
+.dw-inline-result.error{color:var(--dw-error);border-color:color-mix(in srgb,var(--dw-error) 26%,transparent);background:color-mix(in srgb,var(--dw-error) 8%,transparent)}
+.dw-section-notice{margin:0 18px 12px;padding:8px 11px;border-radius:9px;font-size:12px;line-height:1.55;word-break:break-word}
+.dw-section-notice.ok{color:var(--dw-success);border:1px solid color-mix(in srgb,var(--dw-success) 25%,transparent);background:color-mix(in srgb,var(--dw-success) 8%,transparent)}
+.dw-section-notice.error{color:var(--dw-error);border:1px solid color-mix(in srgb,var(--dw-error) 26%,transparent);background:color-mix(in srgb,var(--dw-error) 8%,transparent)}
+.dw-section-notice .dw-btn{margin-left:10px;vertical-align:middle}
+.dw-timeout-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:2px 18px 14px}
+.dw-timeout-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--dw-secondary)}
+.dw-timeout-input{font:inherit;font-size:13px;color:var(--dw-ink);background:var(--dw-row);border:1px solid var(--dw-line);border-radius:9px;padding:8px 10px;width:100%;outline:none;font-variant-numeric:tabular-nums}
+.dw-timeout-hint{font-size:11.5px;color:var(--dw-muted);line-height:1.45}
+.dw-diag-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.dw-diag-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:2px 18px 14px}
+.dw-diag-item{min-width:0;padding:10px 12px;border:1px solid var(--dw-divider);border-radius:11px;background:var(--dw-row)}
+.dw-diag-label{font-size:11.5px;color:var(--dw-muted)}
+.dw-diag-value{margin-top:3px;font-size:12.5px;font-weight:560;color:var(--dw-ink);word-break:break-word;line-height:1.5}
+.dw-diag-sub{margin-top:2px;font-size:11.5px;color:var(--dw-secondary);word-break:break-word;line-height:1.5}
+.dw-foot-actions{flex-wrap:wrap;justify-content:flex-end}
+.dw-head-action{margin-left:auto}
+.dw-account-pool{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--dw-divider);font-size:12px;color:var(--dw-secondary)}
+.dw-pool-item{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.dw-pool-item input{accent-color:var(--dw-accent);width:14px;height:14px;margin:0}
+.dw-pool-item input:disabled{opacity:.55;cursor:not-allowed}
+.dw-pool-note{color:var(--dw-muted);font-size:11.5px}
+.dw-account-pool-note{padding:10px 18px;border-top:1px solid var(--dw-divider);font-size:12px;color:var(--dw-muted)}
+.dw-account-list{display:flex;flex-direction:column;border-top:1px solid var(--dw-divider)}
+.dw-account{display:flex;align-items:flex-start;gap:12px;padding:12px 18px;border-top:1px solid var(--dw-divider);flex-wrap:wrap}
+.dw-account:first-child{border-top:none}
+.dw-account.active{background:color-mix(in srgb,var(--dw-accent) 4%,transparent)}
+.dw-account-main{flex:1;min-width:180px}
+.dw-account-name{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px;font-weight:600;word-break:break-word}
+.dw-account-meta{margin-top:3px;font-size:12px;line-height:1.55;color:var(--dw-secondary);word-break:break-word}
+.dw-account-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:none;max-width:100%}
+.dw-account-rename{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}
+.dw-account-rename .dw-input{flex:1;min-width:140px}
+.dw-tag.warn{color:var(--dw-warning);border-color:color-mix(in srgb,var(--dw-warning) 32%,transparent);background:color-mix(in srgb,var(--dw-warning) 8%,transparent)}
 /* Inline composer readout: matches the shell's secondary composer-row text. */
 .dw-composer-credits{display:inline-flex;align-items:center;align-self:stretch;min-width:0;padding:2px 6px;border-radius:6px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#999);white-space:nowrap;font-variant-numeric:tabular-nums;cursor:default;user-select:none}
 .dw-composer-credits[data-state='error']{opacity:.72}
@@ -146,8 +203,9 @@ window.__ModuleLoader__.load({
 .dw-confirm-btn:disabled{opacity:.5;cursor:not-allowed}
 .dw-confirm-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#5686fe);outline-offset:2px}
 .dw-confirm-error{margin-top:8px;padding:7px 10px;border-radius:8px;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary,#dc4545);border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc4545) 28%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc4545) 8%,transparent);word-break:break-word}
+.dw-confirm-queue{margin-top:8px;padding:7px 10px;border-radius:8px;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary,#555);border:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary,#5686fe) 32%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary,#5686fe) 5%,transparent);word-break:break-word}
 @container dw-settings (max-width:720px){.dw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:640px){.dw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.dw-row{align-items:flex-start;flex-direction:column;gap:10px}.dw-model-meta{display:none}.dw-foot-actions{width:100%}.dw-foot-actions .dw-btn{flex:1}.dw-credit-head{padding:16px 14px 12px}.dw-credit-side{width:100%;justify-content:space-between;margin-left:0}.dw-credit-error{margin-left:14px;margin-right:14px}.dw-credit-windows{padding:12px 14px 14px;grid-template-columns:1fr}.dw-checkin-head{padding:15px 14px 4px}.dw-checkin-body{padding:4px 14px 13px}.dw-checkin-auto{padding:12px 14px}.dw-checkin-actions{width:100%}.dw-checkin-actions .dw-btn{flex:1}}
+@media (max-width:640px){.dw-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.dw-row{align-items:flex-start;flex-direction:column;gap:10px}.dw-model-meta{display:none}.dw-model{flex-wrap:wrap}.dw-model-actions{flex-wrap:wrap;margin-left:auto}.dw-form-grid,.dw-timeout-grid,.dw-diag-list{grid-template-columns:1fr}.dw-foot-actions{width:100%}.dw-foot-actions .dw-btn{flex:1}.dw-credit-head{padding:16px 14px 12px}.dw-credit-side{width:100%;justify-content:space-between;margin-left:0}.dw-credit-error{margin-left:14px;margin-right:14px}.dw-credit-windows{padding:12px 14px 14px;grid-template-columns:1fr}.dw-checkin-head{padding:15px 14px 4px}.dw-checkin-body{padding:4px 14px 13px}.dw-checkin-auto{padding:12px 14px}.dw-checkin-actions{width:100%}.dw-checkin-actions .dw-btn{flex:1}}
 `
 
     const ACTION_LABELS = {
@@ -156,7 +214,7 @@ window.__ModuleLoader__.load({
       'account.autoswitch': '自动切换账号',
       'models.discover': '刷新模型目录',
       'models.save': '保存模型配置',
-      'desktop.sync.disk': '读取磁盘 Cookie',
+      'account.desktop.disk': '读取磁盘 Cookie',
       'request.error': '模型请求失败',
     }
 
@@ -167,8 +225,8 @@ window.__ModuleLoader__.load({
     }
     function transportDesc(value) {
       if (value === 'direct') return '只解密本机 Cookie 直连豆包接口，不启动、不连接豆包客户端。需要已经保存过登录元数据。'
-      if (value === 'bridge') return '始终通过官方豆包客户端页面代签请求，需要客户端正在运行并开放调试端口。'
-      return '推荐。已有登录元数据时直接读磁盘 Cookie 直连；缺元数据或直连失败时才回退到官方客户端桥接。'
+      if (value === 'bridge') return '始终通过官方豆包客户端页面代签请求；客户端未运行时会尝试启动，已运行但未开放调试端口时按「自动重启」设置自动重启或先询问，并等待页面就绪。'
+      return '推荐。已有登录元数据时直接读磁盘 Cookie 直连；缺元数据或直连失败时才回退到官方客户端桥接，可能启动或按设置重启豆包客户端并等待页面就绪。'
     }
     function sourceLabel(source) {
       if (source === 'local') return '豆包桌面客户端登录态'
@@ -182,6 +240,17 @@ window.__ModuleLoader__.load({
       if (state === 'cancelled') return '已取消'
       if (state === 'success') return '登录态已确认'
       return '待同步'
+    }
+    function loginStateText(state) {
+      const loginState = state && state.loginState
+      if (state && state.account) {
+        if (loginState === 'starting' || loginState === 'waiting') return '验证中'
+        if (loginState === 'error') return '上次同步失败'
+        if (loginState === 'cancelled') return '已取消'
+        if (loginState === 'success') return '登录态已确认'
+        return '已保存登录态'
+      }
+      return loginLabel(loginState)
     }
     function formatTime(value) {
       if (!value) return '—'
@@ -287,6 +356,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function createRequestError(message, status, code, payload) {
+      const error = new Error(message)
+      error.status = typeof status === 'number' ? status : 0
+      error.code = typeof code === 'string' && code ? code : 'REQUEST_FAILED'
+      if (payload !== undefined) error.payload = payload
+      return error
+    }
     async function request(path, body, signal) {
       const method = body === undefined ? 'GET' : 'POST'
       const init = { method, credentials: 'same-origin', headers: { accept: 'application/json' } }
@@ -296,12 +372,20 @@ window.__ModuleLoader__.load({
       try { response = await fetch(ROUTE + path, init) }
       catch (error) {
         if (error && error.name === 'AbortError') throw error
-        throw new Error('无法连接插件服务，请确认「豆包工作桥」已启用后重试。')
+        throw createRequestError('无法连接插件服务，请确认「豆包工作桥」已启用后重试。', 0, 'NETWORK')
       }
       let payload
       try { payload = await response.json() }
-      catch { throw new Error(`插件接口返回了无法解析的内容（HTTP ${response.status}）`) }
-      if (!response.ok || payload.ok === false) throw new Error(payload.error || payload.message || `请求失败（HTTP ${response.status}）`)
+      catch { throw createRequestError(`插件接口返回了无法解析的内容（HTTP ${response.status}）`, response.status, 'INVALID_RESPONSE') }
+      const data = payload && typeof payload === 'object' ? payload : undefined
+      if (!response.ok || !data || data.ok === false) {
+        throw createRequestError(
+          (data && (data.error || data.message)) || `请求失败（HTTP ${response.status}）`,
+          response.status,
+          (data && typeof data.code === 'string' && data.code) || (response.ok ? 'REQUEST_FAILED' : `HTTP_${response.status}`),
+          data,
+        )
+      }
       return payload
     }
 
@@ -373,37 +457,223 @@ window.__ModuleLoader__.load({
         busyLabel: verification ? '正在继续…' : '正在提交…',
       }
     }
+    function confirmationQueue(pending) {
+      const list = Array.isArray(pending) ? pending.filter(item => item && typeof item.id === 'string' && item.id) : []
+      const first = list.length ? list[0] : null
+      const rest = list.slice(1)
+      if (!rest.length) return { first, count: list.length, queueNote: '' }
+      const names = rest.slice(0, 3).map(item => typeof item.title === 'string' && item.title ? item.title : '豆包待确认请求')
+      const more = rest.length > 3 ? ' 等' : ''
+      return { first, count: list.length, queueNote: `另有 ${rest.length} 条待确认：${names.join('、')}${more}。处理当前请求后会依次显示。` }
+    }
+    function cloneModels(models) {
+      return JSON.parse(JSON.stringify(Array.isArray(models) ? models : []))
+    }
+    function modelDraftFrom(state) {
+      return {
+        models: cloneModels(state && state.models),
+        revision: state && state.modelRevision,
+        accountId: state && state.account ? state.account.id : null,
+      }
+    }
+    function modelForSave(model) {
+      const integer = value => {
+        if (typeof value === 'number') return value
+        if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+          const parsed = Number(value.trim())
+          return Number.isSafeInteger(parsed) ? parsed : value
+        }
+        return value
+      }
+      return { ...model, contextWindow: integer(model.contextWindow), maxTokens: integer(model.maxTokens) }
+    }
+    function moveModel(models, index, delta) {
+      const next = models.slice()
+      const target = index + delta
+      if (index < 0 || index >= models.length || target < 0 || target >= models.length) return next
+      const [moved] = next.splice(index, 1)
+      next.splice(target, 0, moved)
+      return next
+    }
+    function modelSourceText(source) {
+      if (source === 'remote') return '官方目录'
+      if (source === 'fallback') return '内置或补充'
+      if (source === 'manual') return '手动配置'
+      return '未知来源'
+    }
+    function modelTestCapabilities(model) {
+      if (!model) return []
+      if (model.id === 'image-gen') return [{ value: 'image-generation', label: '生图测试' }]
+      const options = [{ value: 'text', label: '文本对话' }]
+      if (model.reasoning) options.push({ value: 'reasoning', label: '思考' })
+      if (model.images) options.push({ value: 'image-input', label: '图片输入' })
+      return options
+    }
+    function defaultModelTestCapability(model) {
+      const options = modelTestCapabilities(model)
+      return options.length ? options[0].value : 'text'
+    }
+    function modelTestResultText(result) {
+      if (!result || typeof result !== 'object') return '模型测试完成。'
+      const ms = typeof result.latencyMs === 'number' && Number.isFinite(result.latencyMs) ? `（${Math.round(result.latencyMs)} ms）` : ''
+      switch (result.capability) {
+        case 'text': return `文本对话请求通过${ms}`
+        case 'image-input': return `图片输入识别通过${ms}`
+        case 'image-generation': {
+          const count = Array.isArray(result.images) ? result.images.length : 0
+          return `生图测试通过${count ? `，返回 ${count} 张图片` : ''}${ms}`
+        }
+        case 'reasoning': return result.reasoningVisible === true ? `思考测试通过，已收到可见思考内容${ms}` : `思考请求完成，未收到可见思考内容${ms}`
+        default: return `模型测试通过${ms}`
+      }
+    }
+    function timeoutDraftFrom(workTimeouts) {
+      const source = workTimeouts || {}
+      return {
+        firstResponseSeconds: String(source.firstResponseSeconds ?? ''),
+        idleSeconds: String(source.idleSeconds ?? ''),
+        totalMinutes: String(source.totalMinutes ?? ''),
+      }
+    }
+    function timeoutDraftDirty(draft, saved) {
+      if (!draft || !saved) return false
+      return ['firstResponseSeconds', 'idleSeconds', 'totalMinutes'].some(key => String(draft[key]) !== String(saved[key]))
+    }
+    function timeoutChangesFromDraft(draft) {
+      const parse = value => {
+        if (typeof value === 'number' && Number.isInteger(value)) return value
+        if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+          const parsed = Number(value.trim())
+          return Number.isSafeInteger(parsed) ? parsed : NaN
+        }
+        return NaN
+      }
+      return {
+        firstResponseSeconds: parse(draft && draft.firstResponseSeconds),
+        idleSeconds: parse(draft && draft.idleSeconds),
+        totalMinutes: parse(draft && draft.totalMinutes),
+      }
+    }
+    function validateTimeoutDraft(draft) {
+      const changes = timeoutChangesFromDraft(draft)
+      if (!Number.isInteger(changes.firstResponseSeconds) || changes.firstResponseSeconds < 1 || changes.firstResponseSeconds > 3600) return { ok: false, error: '首段响应超时须为 1–3600 之间的整数秒。' }
+      if (!Number.isInteger(changes.idleSeconds) || changes.idleSeconds < 1 || changes.idleSeconds > 3600) return { ok: false, error: '空闲超时须为 1–3600 之间的整数秒。' }
+      if (!Number.isInteger(changes.totalMinutes) || changes.totalMinutes < 1 || changes.totalMinutes > 240) return { ok: false, error: '单次任务总时限须为 1–240 之间的整数分钟。' }
+      if (Math.max(changes.firstResponseSeconds, changes.idleSeconds) > changes.totalMinutes * 60) return { ok: false, error: '单次任务总时限不能短于首段响应或空闲超时。' }
+      return { ok: true, changes }
+    }
+    function bridgeStatusLabel(code) {
+      if (code === 'ready') return '签名桥连接正常'
+      if (code === 'client-not-running') return '客户端未运行'
+      if (code === 'debug-port-off') return '客户端未开启调试端口'
+      if (code === 'port-foreign') return '调试端口被占用或页面未就绪'
+      if (code === 'probe-failed') return '无法确认桥接状态'
+      return code ? `未知状态（${code}）` : '尚未记录桥接检查'
+    }
+    function storageLabel(storage) {
+      if (storage === 'local-owner-only-file-dpapi') return '仅本机账号可读（Windows DPAPI）'
+      if (storage === 'local-owner-only-file-aes-gcm') return '仅本机账号可读（AES-GCM）'
+      return storage ? String(storage) : '—'
+    }
+    function diagnosticsRows(report) {
+      if (!report || typeof report !== 'object') return []
+      const bridge = report.bridge && typeof report.bridge === 'object' ? report.bridge : null
+      const bridgeState = bridge && bridge.state && typeof bridge.state === 'object' ? bridge.state : bridge
+      const bridgeText = bridgeState && bridgeState.code
+        ? `${bridgeStatusLabel(bridgeState.code)}${typeof bridgeState.port === 'number' ? ` · 端口 ${bridgeState.port}` : ''}${bridge.checkedAt ? ` · ${formatTime(bridge.checkedAt)}` : ''}`
+        : '尚未记录桥接检查'
+      const sources = Array.isArray(report.catalogSource) ? report.catalogSource.filter(item => typeof item === 'string').join('、') : ''
+      return [
+        { label: '插件版本', value: [report.plugin, report.version].filter(Boolean).join(' ') || '—' },
+        { label: '运行环境', value: [report.platform, report.runtime].filter(Boolean).join(' · ') || '—' },
+        { label: '账号', value: `${typeof report.accountCount === 'number' ? report.accountCount : '—'} 个已保存`, sub: `登录态来源：${report.credentialSource === 'local-session' ? '本机会话' : '无'}` },
+        { label: '请求调度', value: `${typeof report.pausedAccountCount === 'number' ? report.pausedAccountCount : '—'} 个暂停 · ${typeof report.coolingAccountCount === 'number' ? report.coolingAccountCount : '—'} 个冷却等待`, sub: `账号池：${typeof report.accountPoolCount === 'number' ? report.accountPoolCount : '—'} 个账号` },
+        { label: '账号切换', value: report.accountSwitchSupported ? (report.autoSwitch ? '自动选择已开启' : '支持，未开启自动选择') : '当前不支持多账号切换' },
+        { label: '工作模型', value: `${typeof report.enabledModelCount === 'number' ? report.enabledModelCount : '—'} / ${typeof report.modelCount === 'number' ? report.modelCount : '—'} 已启用`, sub: `目录来源：${sources || '—'}` },
+        { label: '登录流程', value: loginLabel(report.loginState) },
+        { label: '存储保护', value: storageLabel(report.storage) },
+        { label: '签名桥', value: bridgeText },
+        { label: '工具执行', value: report.toolExecution === 'harness-declared-tools-only' ? '仅使用 Harness 声明的工具' : '由 Harness 管理' },
+      ]
+    }
+    function askConfirm(message, confirmFn) {
+      const ask = confirmFn || (typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm.bind(window) : null)
+      return ask ? Boolean(ask(message)) : false
+    }
+    function backupFilename(date = new Date()) {
+      const pad = value => String(value).padStart(2, '0')
+      return `dsh-doubao-work-accounts-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}.json`
+    }
+    function accountRequestText(request) {
+      if (!request || typeof request !== 'object') return ''
+      if (request.state === 'paused') return `请求已暂停${request.code ? `（${request.code}）` : ''}`
+      if (request.state === 'cooldown') return request.retryAt ? `请求冷却至 ${formatTime(request.retryAt)}` : '请求冷却中'
+      return ''
+    }
+    function backupFileText(backup) {
+      return JSON.stringify(backup, null, 2) + '\n'
+    }
 
     function ConfirmationDock(props) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
-      const [pending, setPending] = useState(null)
+      const [pendingItems, setPendingItems] = useState([])
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
       useEffect(() => {
         if (!sessionId) return undefined
         let stopped = false
         let inFlight = false
+        let timer = null
+        const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+        const clearTimer = () => { if (timer) { clearTimeout(timer); timer = null } }
         const load = async () => {
           if (stopped || inFlight) return
           inFlight = true
           try {
             const data = await request('/confirmation?sessionId=' + encodeURIComponent(sessionId))
             if (stopped) return
-            const first = Array.isArray(data.pending) && data.pending.length ? data.pending[0] : null
-            setPending(first && typeof first.id === 'string' ? first : null)
+            setPendingItems(Array.isArray(data.pending) ? data.pending.filter(item => item && typeof item.id === 'string' && item.id) : [])
           } catch {
             // Keep the current card across transient poll failures; the next poll retries.
           } finally {
             inFlight = false
           }
         }
+        const schedule = delay => {
+          clearTimer()
+          if (stopped || !visible()) return
+          timer = setTimeout(async () => {
+            timer = null
+            if (stopped || !visible()) return
+            await load()
+            if (!stopped) schedule(CONFIRMATION_POLL_MS)
+          }, delay)
+        }
+        const onVisibility = () => {
+          if (stopped) return
+          if (visible()) schedule(0)
+          else clearTimer()
+        }
+        setPendingItems([])
+        setBusy('')
+        setError('')
         void load()
-        const timer = setInterval(load, CONFIRMATION_POLL_MS)
-        return () => { stopped = true; clearInterval(timer) }
+        schedule(CONFIRMATION_POLL_MS)
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+        return () => {
+          stopped = true
+          clearTimer()
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+        }
       }, [sessionId])
+      const queue = confirmationQueue(pendingItems)
+      const pending = queue.first
       const pendingId = pending && pending.id
       useEffect(() => {
-        if (!pendingId) { setBusy(''); setError('') }
+        // A queued request becomes the primary card after the previous answer;
+        // reset the action state for every id change, not only when the queue empties.
+        setBusy('')
+        setError('')
       }, [pendingId])
       const answer = async (decision) => {
         if (!pending || busy) return
@@ -411,7 +681,7 @@ window.__ModuleLoader__.load({
         setError('')
         try {
           await request('/confirmation/answer', { id: pending.id, decision })
-          setPending(null)
+          setPendingItems(prev => prev.filter(item => item.id !== pending.id))
         } catch (failure) {
           setError(failure && failure.message ? failure.message : '确认提交失败，请重试。')
           setBusy('')
@@ -447,6 +717,7 @@ window.__ModuleLoader__.load({
             }, busy === 'allow' ? view.busyLabel : allowLabel),
           ),
         ),
+        queue.count > 1 ? h('div', { className: 'dw-confirm-queue', role: 'status' }, queue.queueNote) : null,
         error ? h('div', { className: 'dw-confirm-error', role: 'alert' }, error) : null,
       )
     }
@@ -496,7 +767,12 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ModelRow({ model }) {
+    function ModelRow({ model, index, count, editing, dirty, busy, testResult, onToggle, onMove, onEdit, onChange, onTest }) {
+      const capabilities = modelTestCapabilities(model)
+      const [capability, setCapability] = useState(defaultModelTestCapability(model))
+      useEffect(() => {
+        if (!capabilities.some(option => option.value === capability)) setCapability(capabilities.length ? capabilities[0].value : 'text')
+      }, [model.id, model.reasoning, model.images])
       const tags = []
       if (model.id === 'image-gen') tags.push(['生图', true])
       if (model.images) tags.push(['图片', true])
@@ -506,17 +782,128 @@ window.__ModuleLoader__.load({
       if (!model.enabled) tags.push(['已停用', false])
       const context = formatWindow(model.contextWindow)
       const multiplier = typeof model.multiplier === 'string' ? model.multiplier : ''
-      return h('div', { className: 'dw-model' + (model.enabled ? '' : ' off') },
-        h('span', { className: 'dw-status' + (model.enabled ? ' ok' : '') }),
-        h('div', { className: 'dw-model-main' },
-          h('div', { className: 'dw-model-name' }, model.name),
-          h('div', { className: 'dw-tags' },
-            multiplier ? h('span', { key: 'credit', className: 'dw-tag credit', title: '该模型的计费倍率' }, `倍率 ${multiplier}`) : null,
-            tags.map(tag => h('span', { key: tag[0], className: 'dw-tag' + (tag[1] ? ' on' : '') }, tag[0])),
+      const rowBusy = Boolean(busy)
+      const testing = busy === `test:${model.id}`
+      const update = patch => onChange(patch)
+      const editor = editing ? h('div', { className: 'dw-model-editor' },
+        h('div', { className: 'dw-form-grid' },
+          h('label', { className: 'dw-field dw-field-wide' },
+            h('span', null, '模型名称'),
+            h('input', {
+              className: 'dw-input', type: 'text', value: model.name ?? '', maxLength: 100, disabled: rowBusy,
+              onChange: event => update({ name: event.target.value }),
+            }),
+          ),
+          h('label', { className: 'dw-field' },
+            h('span', null, '工作模型 Key'),
+            h('input', {
+              className: 'dw-input', type: 'text', value: model.modelItemKey ?? '', maxLength: 256, disabled: rowBusy,
+              onChange: event => update({ modelItemKey: event.target.value }),
+            }),
+          ),
+          h('label', { className: 'dw-field' },
+            h('span', null, '上下文长度（tokens）'),
+            h('input', {
+              className: 'dw-input', type: 'text', inputMode: 'numeric', value: String(model.contextWindow ?? ''), disabled: rowBusy,
+              onChange: event => update({ contextWindow: event.target.value }),
+            }),
+          ),
+          h('label', { className: 'dw-field' },
+            h('span', null, '输出上限（tokens）'),
+            h('input', {
+              className: 'dw-input', type: 'text', inputMode: 'numeric', value: String(model.maxTokens ?? ''), disabled: rowBusy,
+              onChange: event => update({ maxTokens: event.target.value }),
+            }),
+          ),
+          h('label', { className: 'dw-field' },
+            h('span', null, '思考模式'),
+            h('select', {
+              className: 'dw-select', value: model.thinking ?? 'auto', disabled: rowBusy,
+              onChange: event => update({ thinking: event.target.value }),
+            },
+              h('option', { value: 'auto' }, '自动'),
+              h('option', { value: 'enabled' }, '开启'),
+              h('option', { value: 'disabled' }, '关闭'),
+            ),
+          ),
+          h('div', { className: 'dw-field dw-editor-switches' },
+            h('div', { className: 'dw-check' },
+              h('span', null, '允许图片输入'),
+              h(Switch, {
+                checked: Boolean(model.images), label: `${model.name} 图片输入`, disabled: rowBusy || model.id === 'image-gen',
+                onChange: value => update({ images: value }),
+              }),
+            ),
+            h('div', { className: 'dw-check' },
+              h('span', null, '支持思考'),
+              h(Switch, {
+                checked: Boolean(model.reasoning), label: `${model.name} 支持思考`, disabled: rowBusy,
+                onChange: value => update({ reasoning: value }),
+              }),
+            ),
+            h('div', { className: 'dw-check' },
+              h('span', null, '支持工具'),
+              h(Switch, {
+                checked: Boolean(model.tools), label: `${model.name} 支持工具`, disabled: rowBusy,
+                onChange: value => update({ tools: value }),
+              }),
+            ),
           ),
         ),
-        model.id === 'image-gen' ? h('span', { className: 'dw-model-id' }, 'image-gen') : null,
-        context ? h('span', { className: 'dw-model-meta' }, `${context} 上下文`) : null,
+        h('div', { className: 'dw-model-meta-line' }, `模型 ID：${model.id} · 来源：${modelSourceText(model.source)}${model.subscriptionRequired ? ' · 订阅专享' : ''}`),
+        h('div', { className: 'dw-test-row' },
+          h('label', { className: 'dw-test-pick' },
+            h('span', null, '测试类型'),
+            h('select', {
+              className: 'dw-select', value: capability, disabled: rowBusy || dirty || !capabilities.length,
+              'aria-label': `${model.name} 测试类型`,
+              onChange: event => setCapability(event.target.value),
+            }, capabilities.map(option => h('option', { key: option.value, value: option.value }, option.label))),
+          ),
+          h('button', {
+            type: 'button', className: 'dw-btn', disabled: rowBusy || dirty || !capabilities.length,
+            'aria-busy': testing, onClick: () => onTest(capability),
+          }, testing ? '测试中…' : '运行测试'),
+        ),
+        h('div', { className: 'dw-test-hint' }, dirty
+          ? '请先保存模型配置，再运行测试；测试会发起一次真实请求，可能消耗积分。'
+          : '测试会发起一次真实请求，可能消耗积分。'),
+        testResult && testResult.id === model.id
+          ? h('div', { className: 'dw-inline-result ' + testResult.tone, role: 'status' }, testResult.text)
+          : null,
+      ) : null
+      return h(React.Fragment, null,
+        h('div', { className: 'dw-model' + (model.enabled ? '' : ' off') + (editing ? ' editing' : '') },
+          h('span', { className: 'dw-status' + (model.enabled ? ' ok' : '') }),
+          h('div', { className: 'dw-model-main' },
+            h('div', { className: 'dw-model-name' }, model.name),
+            h('div', { className: 'dw-tags' },
+              multiplier ? h('span', { key: 'credit', className: 'dw-tag credit', title: '该模型的计费倍率' }, `倍率 ${multiplier}`) : null,
+              tags.map(tag => h('span', { key: tag[0], className: 'dw-tag' + (tag[1] ? ' on' : '') }, tag[0])),
+            ),
+          ),
+          model.id === 'image-gen' ? h('span', { className: 'dw-model-id' }, 'image-gen') : null,
+          context ? h('span', { className: 'dw-model-meta' }, `${context} 上下文`) : null,
+          h('div', { className: 'dw-model-actions' },
+            h('button', {
+              type: 'button', className: 'dw-icon-btn', 'aria-label': `上移 ${model.name}`, title: '上移',
+              disabled: rowBusy || index === 0, onClick: () => onMove(-1),
+            }, '↑'),
+            h('button', {
+              type: 'button', className: 'dw-icon-btn', 'aria-label': `下移 ${model.name}`, title: '下移',
+              disabled: rowBusy || index === count - 1, onClick: () => onMove(1),
+            }, '↓'),
+            h('button', {
+              type: 'button', className: 'dw-btn dw-btn-sm', 'aria-expanded': Boolean(editing),
+              onClick: () => onEdit(!editing),
+            }, editing ? '收起' : '编辑'),
+            h(Switch, {
+              checked: Boolean(model.enabled), label: `启用 ${model.name}`, disabled: rowBusy,
+              onChange: value => onToggle(value),
+            }),
+          ),
+        ),
+        editor,
       )
     }
 
@@ -636,6 +1023,336 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function downloadBackupFile(backup, filename) {
+      const url = URL.createObjectURL(new Blob([backupFileText(backup)], { type: 'application/json' }))
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        link.rel = 'noopener'
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    }
+
+    function AccountsCard({ state, onState }) {
+      const [busy, setBusy] = useState('')
+      const [notice, setNotice] = useState(null)
+      const [editingId, setEditingId] = useState(null)
+      const [labelDraft, setLabelDraft] = useState('')
+      const alive = useRef(true)
+      const fileInputRef = useRef(null)
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+      const accounts = Array.isArray(state.accounts) ? state.accounts : []
+      const activeId = state.account ? state.account.id : null
+      const switchSupported = Boolean(state.accountSwitchSupported)
+      const desktopSwitchSupported = Boolean(state.desktopAccountSwitchSupported)
+      const autoSwitch = Boolean(state.autoSwitch)
+      const poolIds = Array.isArray(state.accountPoolIds) ? state.accountPoolIds : []
+      const fail = error => setNotice({ tone: 'error', text: error && error.message ? error.message : '账号操作失败，请重试。' })
+      const applyState = data => {
+        if (data && data.state) onState(data.state)
+      }
+
+      const activate = async (account, syncDesktop) => {
+        if (busy) return
+        if (syncDesktop) {
+          if (!desktopSwitchSupported || !account.verified) return
+          if (!askConfirm(`将在豆包客户端账号菜单中切换到「${account.label}」，客户端页面可能刷新。继续吗？`)) return
+        }
+        setBusy(`${syncDesktop ? 'sync' : 'activate'}:${account.id}`)
+        setNotice(null)
+        try {
+          const data = await request('/accounts/activate', { id: account.id, ...(syncDesktop ? { syncDesktop: true } : {}) })
+          if (!alive.current) return
+          applyState(data)
+          setNotice({
+            tone: 'ok',
+            text: syncDesktop ? `已切换到「${account.label}」并核对豆包客户端账号。` : `已将「${account.label}」设为当前账号。`,
+          })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const beginRename = account => {
+        if (busy) return
+        setEditingId(account.id)
+        setLabelDraft(account.label)
+        setNotice(null)
+      }
+
+      const saveRename = async account => {
+        if (busy) return
+        const label = labelDraft.trim()
+        if (!label) {
+          setNotice({ tone: 'error', text: '账号名称不能为空。' })
+          return
+        }
+        if (label === account.label) {
+          setEditingId(null)
+          return
+        }
+        setBusy(`rename:${account.id}`)
+        setNotice(null)
+        try {
+          const data = await request('/accounts/save', { id: account.id, label })
+          if (!alive.current) return
+          applyState(data)
+          setEditingId(null)
+          setNotice({ tone: 'ok', text: `账号已改名为「${label}」。` })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const remove = async account => {
+        if (busy) return
+        if (!askConfirm(`确定移除账号「${account.label}」吗？该账号的本地登录态、模型偏好和缓存数据将被清除；其他账号不受影响。`)) return
+        setBusy(`remove:${account.id}`)
+        setNotice(null)
+        try {
+          const data = await request('/accounts/remove', { id: account.id })
+          if (!alive.current) return
+          applyState(data)
+          if (editingId === account.id) setEditingId(null)
+          setNotice({ tone: 'ok', text: `已移除账号「${account.label}」。` })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const toggleAutoSwitch = async enabled => {
+        if (busy || !switchSupported) return
+        setBusy('auto')
+        setNotice(null)
+        try {
+          const data = await request('/accounts/auto-switch', { enabled })
+          if (!alive.current) return
+          applyState(data)
+          setNotice({ tone: 'ok', text: enabled ? '已开启自动选择账号。' : '已关闭自动选择账号。' })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const togglePool = async (account, checked) => {
+        if (busy || !switchSupported) return
+        const next = checked ? [...new Set([...poolIds, account.id])] : poolIds.filter(id => id !== account.id)
+        if (autoSwitch && !next.length) {
+          setNotice({ tone: 'error', text: '自动选择开启时至少保留一个入池账号。' })
+          return
+        }
+        setBusy('pool')
+        setNotice(null)
+        try {
+          const data = await request('/accounts/auto-switch', { accountIds: next })
+          if (!alive.current) return
+          applyState(data)
+          setNotice({ tone: 'ok', text: '已更新参与自动选择的账号。' })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const exportBackup = async () => {
+        if (busy || !accounts.length) return
+        setBusy('export')
+        setNotice(null)
+        try {
+          const data = await request('/accounts/export', {})
+          if (!alive.current) return
+          if (!data.backup) throw new Error('导出结果缺少备份内容。')
+          downloadBackupFile(data.backup, backupFilename(new Date()))
+          setNotice({ tone: 'ok', text: `已导出 ${accounts.length} 个账号的备份文件（含登录 Cookie，请妥善保管，不要分享）。` })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      const chooseImportFile = () => {
+        if (busy || !fileInputRef.current) return
+        fileInputRef.current.click()
+      }
+
+      const importBackup = async event => {
+        const file = event.target.files && event.target.files[0]
+        event.target.value = ''
+        if (!file || busy) return
+        if (file.size > 2 * 1024 * 1024 + 64 * 1024) {
+          setNotice({ tone: 'error', text: '备份文件超过 2 MiB 上限，请缩小或分批导入。' })
+          return
+        }
+        let parsed
+        try {
+          parsed = JSON.parse(await file.text())
+        } catch {
+          if (alive.current) setNotice({ tone: 'error', text: '备份文件不是有效的 JSON。' })
+          return
+        }
+        if (!alive.current) return
+        const backup = parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.backup && typeof parsed.backup === 'object' ? parsed.backup : parsed
+        const count = backup && Array.isArray(backup.accounts) ? backup.accounts.length : 0
+        if (!count) {
+          setNotice({ tone: 'error', text: '备份文件中没有可导入的账号，请确认文件格式。' })
+          return
+        }
+        if (!askConfirm(`导入备份将逐一验证 ${count} 个账号的登录会话，并新增或更新对应账号，可能覆盖同账号已保存的登录态。继续吗？`)) return
+        setBusy('import')
+        setNotice(null)
+        try {
+          const data = await request('/accounts/import-file', { backup })
+          if (!alive.current) return
+          applyState(data)
+          const added = typeof data.added === 'number' ? data.added : 0
+          const updated = typeof data.updated === 'number' ? data.updated : 0
+          const failed = typeof data.failed === 'number' ? data.failed : 0
+          let text = `导入完成：新增 ${added} 个，更新 ${updated} 个${failed ? `，失败 ${failed} 个` : ''}。`
+          const firstFailure = Array.isArray(data.results) ? data.results.find(item => item && item.ok === false) : null
+          if (firstFailure) text += ` 首个失败：${firstFailure.label || '未命名账号'}（${firstFailure.error || firstFailure.code || '验证失败'}）`
+          setNotice({ tone: failed ? 'error' : 'ok', text })
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
+      return h('section', { className: 'dw-card', 'aria-label': '账号管理' },
+        h('div', { className: 'dw-card-head' },
+          h('div', { className: 'dw-card-title' }, '账号'),
+          h('div', { className: 'dw-card-sub' }, '切换、改名、移除与备份；备份文件包含登录 Cookie，请妥善保管'),
+          h('div', { className: 'dw-diag-actions' },
+            h('button', {
+              type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy) || !accounts.length, 'aria-busy': busy === 'export',
+              onClick: () => { void exportBackup() },
+            }, busy === 'export' ? '导出中…' : '导出备份'),
+            h('button', {
+              type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy), 'aria-busy': busy === 'import',
+              onClick: chooseImportFile,
+            }, busy === 'import' ? '正在验证导入…' : '导入备份'),
+            h('input', {
+              ref: fileInputRef, type: 'file', accept: '.json,application/json', style: { display: 'none' },
+              'aria-label': '选择账号备份文件', onChange: event => { void importBackup(event) },
+            }),
+          ),
+        ),
+        notice ? h('div', { className: 'dw-section-notice ' + notice.tone, role: notice.tone === 'error' ? 'alert' : 'status' }, notice.text) : null,
+        h('div', { className: 'dw-rows' },
+          h('div', { className: 'dw-row' },
+            h('div', { className: 'dw-row-main' },
+              h('div', { className: 'dw-row-title' }, '自动选择账号'),
+              h('div', { className: 'dw-row-desc' }, switchSupported
+                ? '当前账号额度不足或被限流时，自动切换到入池的备用账号。'
+                : (state.accountSwitchUnsupportedReason || '当前连接不支持自动选择账号，请手动切换。')),
+            ),
+            h('div', { className: 'dw-row-ctrl' },
+              h(Switch, {
+                checked: autoSwitch, label: '自动选择账号', disabled: Boolean(busy) || !switchSupported || !accounts.length,
+                onChange: value => { void toggleAutoSwitch(value) },
+              }),
+            ),
+          ),
+        ),
+        switchSupported && accounts.length
+          ? h('div', { className: 'dw-account-pool' }, accounts.map(account => {
+              const checked = poolIds.includes(account.id)
+              const lastLocked = autoSwitch && checked && poolIds.length <= 1
+              return h('label', { key: account.id, className: 'dw-pool-item', title: lastLocked ? '自动选择开启时至少保留一个入池账号' : undefined },
+                h('input', {
+                  type: 'checkbox', checked, disabled: Boolean(busy) || lastLocked,
+                  'aria-label': `账号池：${account.label}`,
+                  onChange: event => { void togglePool(account, event.target.checked) },
+                }),
+                h('span', null, account.label),
+                h('span', { className: 'dw-pool-note' }, lastLocked ? '至少保留一个' : (checked ? '参与自动选择' : '未参与')),
+              )
+            }))
+          : (!switchSupported && accounts.length ? h('div', { className: 'dw-account-pool-note' }, '参与账号池（当前连接不可用）') : null),
+        accounts.length
+          ? h('div', { className: 'dw-account-list' }, accounts.map(account => {
+              const isActive = account.id === activeId
+              const requestText = accountRequestText(account.request)
+              const editing = editingId === account.id
+              return h('div', { key: account.id, className: 'dw-account' + (isActive ? ' active' : '') },
+                h('div', { className: 'dw-account-main' },
+                  h('div', { className: 'dw-account-name' },
+                    account.label,
+                    isActive ? h('span', { className: 'dw-tag on' }, '当前') : null,
+                    !account.verified ? h('span', { className: 'dw-tag warn' }, '未验证身份') : null,
+                  ),
+                  h('div', { className: 'dw-account-meta' },
+                    [sourceLabel(account.source), account.capturedAt ? `同步于 ${formatTime(account.capturedAt)}` : '', requestText].filter(Boolean).join(' · '),
+                  ),
+                  editing ? h('div', { className: 'dw-account-rename' },
+                    h('input', {
+                      className: 'dw-input', type: 'text', maxLength: 80, value: labelDraft, disabled: Boolean(busy),
+                      'aria-label': `${account.label} 新名称`,
+                      onChange: event => setLabelDraft(event.target.value),
+                      onKeyDown: event => {
+                        if (event.key === 'Enter') { event.preventDefault(); void saveRename(account) }
+                        if (event.key === 'Escape') setEditingId(null)
+                      },
+                    }),
+                    h('button', {
+                      type: 'button', className: 'dw-btn dw-btn-sm primary', disabled: Boolean(busy) || !labelDraft.trim(),
+                      onClick: () => { void saveRename(account) },
+                    }, busy === `rename:${account.id}` ? '保存中…' : '保存名称'),
+                    h('button', {
+                      type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy),
+                      onClick: () => setEditingId(null),
+                    }, '取消'),
+                  ) : null,
+                ),
+                h('div', { className: 'dw-account-actions' },
+                  !isActive ? h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy), 'aria-busy': busy === `activate:${account.id}`,
+                    onClick: () => { void activate(account, false) },
+                  }, busy === `activate:${account.id}` ? '切换中…' : '设为当前') : null,
+                  desktopSwitchSupported ? h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy) || !account.verified,
+                    title: account.verified ? undefined : '缺少已验证身份，请重新登录后再同步',
+                    'aria-busy': busy === `sync:${account.id}`,
+                    onClick: () => { void activate(account, true) },
+                  }, busy === `sync:${account.id}` ? '同步中…' : '同步到豆包') : null,
+                  !editing ? h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy),
+                    onClick: () => beginRename(account),
+                  }, '改名') : null,
+                  h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy), 'aria-busy': busy === `remove:${account.id}`,
+                    onClick: () => { void remove(account) },
+                  }, busy === `remove:${account.id}` ? '移除中…' : '移除'),
+                ),
+              )
+            }))
+          : h('div', { className: 'dw-empty' }, '还没有账号。请先在豆包客户端登录并同步，或导入账号备份。'),
+        h('div', { className: 'dw-card-foot' },
+          h('span', { className: 'dw-foot-note' }, accounts.length
+            ? `共 ${accounts.length} 个账号${activeId ? ' · 可在上方切换当前账号' : ''}`
+            : '备份文件包含登录 Cookie，导入时会逐一验证会话'),
+        ),
+      )
+    }
+
     function SettingsPage() {
       const [state, setState] = useState(null)
       const [draft, setDraft] = useState(null)
@@ -649,6 +1366,21 @@ window.__ModuleLoader__.load({
       const [quotaRefreshing, setQuotaRefreshing] = useState(false)
       const [checkinAction, setCheckinAction] = useState(null)
       const [checkinError, setCheckinError] = useState('')
+      const [modelDraft, setModelDraft] = useState(null)
+      const [modelEditingId, setModelEditingId] = useState(null)
+      const [modelBusy, setModelBusy] = useState('')
+      const [modelNotice, setModelNotice] = useState(null)
+      const [modelConflict, setModelConflict] = useState(false)
+      const [lastModelTest, setLastModelTest] = useState(null)
+      const [timeoutDraft, setTimeoutDraft] = useState(null)
+      const [timeoutBusy, setTimeoutBusy] = useState(false)
+      const [timeoutNotice, setTimeoutNotice] = useState(null)
+      const [timeoutConflict, setTimeoutConflict] = useState(false)
+      const [showDiagnostics, setShowDiagnostics] = useState(false)
+      const [diagnostics, setDiagnostics] = useState(null)
+      const [diagnosticsBusy, setDiagnosticsBusy] = useState(false)
+      const [diagnosticsError, setDiagnosticsError] = useState('')
+      const [activityBusy, setActivityBusy] = useState(false)
       const alive = useRef(true)
       const quotaSeq = useRef(0)
       const quotaPendingRef = useRef(null)
@@ -671,6 +1403,14 @@ window.__ModuleLoader__.load({
           if (!alive.current) return
           setState(data)
           setDraft(data.settings)
+          setModelDraft(modelDraftFrom(data))
+          setModelEditingId(null)
+          setModelNotice(null)
+          setModelConflict(false)
+          setLastModelTest(null)
+          setTimeoutDraft(timeoutDraftFrom(data.workTimeouts))
+          setTimeoutNotice(null)
+          setTimeoutConflict(false)
         } catch (error) {
           if (alive.current) setLoadError(error.message || '读取状态失败')
         } finally {
@@ -768,6 +1508,8 @@ window.__ModuleLoader__.load({
       }
 
       const dirty = Boolean(draft && state && (draft.transport !== state.settings.transport || draft.enableImages !== state.settings.enableImages || draft.autoRestartRunning !== state.settings.autoRestartRunning))
+      const modelsDirty = Boolean(modelDraft && state && JSON.stringify(modelDraft.models) !== JSON.stringify(Array.isArray(state.models) ? state.models : []))
+      const timeoutDirty = Boolean(state && timeoutDraft && timeoutDraftDirty(timeoutDraft, state.workTimeouts))
 
       const save = async () => {
         if (!draft || saving) return
@@ -788,6 +1530,8 @@ window.__ModuleLoader__.load({
 
       const refresh = async () => {
         if (refreshing) return
+        if ((dirty || modelsDirty || timeoutDirty)
+          && !askConfirm('重新同步会刷新登录态、模型目录和设置，并覆盖未保存的修改，继续吗？')) return
         setRefreshing(true)
         setNotice(null)
         try {
@@ -795,6 +1539,14 @@ window.__ModuleLoader__.load({
           if (!alive.current) return
           setState(data)
           setDraft(data.settings)
+          setModelDraft(modelDraftFrom(data))
+          setModelEditingId(null)
+          setModelNotice(null)
+          setModelConflict(false)
+          setLastModelTest(null)
+          setTimeoutDraft(timeoutDraftFrom(data.workTimeouts))
+          setTimeoutNotice(null)
+          setTimeoutConflict(false)
           setNotice({ tone: 'ok', text: '已重新同步登录态并刷新模型目录。' })
         } catch (error) {
           if (!alive.current) return
@@ -889,7 +1641,228 @@ window.__ModuleLoader__.load({
         }
       }
 
-      if (!state || !draft) {
+      const editModel = (id, patch) => {
+        setModelDraft(prev => prev
+          ? { ...prev, models: prev.models.map(model => model.id === id ? { ...model, ...patch } : model) }
+          : prev)
+        setLastModelTest(prev => prev && prev.id === id ? null : prev)
+        setModelNotice(null)
+        setModelConflict(false)
+      }
+
+      const moveModelBy = (index, delta) => {
+        setModelDraft(prev => prev ? { ...prev, models: moveModel(prev.models, index, delta) } : prev)
+        setModelNotice(null)
+        setModelConflict(false)
+      }
+
+      const discardModelDraft = () => {
+        setModelDraft(modelDraftFrom(state))
+        setLastModelTest(null)
+        setModelNotice(null)
+        setModelConflict(false)
+      }
+
+      const saveModels = async () => {
+        if (!modelDraft || modelBusy) return
+        setModelBusy('save')
+        setModelNotice(null)
+        setModelConflict(false)
+        try {
+          const data = await request('/models/save', {
+            models: modelDraft.models.map(modelForSave),
+            expectedRevision: state.modelRevision,
+            ...(state.account ? { expectedAccountId: state.account.id } : {}),
+          })
+          if (!alive.current) return
+          setState(data.state)
+          setModelDraft(modelDraftFrom(data.state))
+          setModelEditingId(null)
+          setLastModelTest(null)
+          setModelNotice({ tone: 'ok', text: '模型配置已保存并立即生效。' })
+        } catch (error) {
+          if (!alive.current) return
+          setModelConflict(Boolean(error && error.code === 'MODEL_CONFIG_CONFLICT'))
+          setModelNotice({ tone: 'error', text: error && error.message ? error.message : '保存模型配置失败' })
+        } finally {
+          if (alive.current) setModelBusy('')
+        }
+      }
+
+      const reloadModels = async () => {
+        if (modelBusy) return
+        setModelBusy('reload')
+        setModelNotice(null)
+        setModelConflict(false)
+        try {
+          const latest = await request('/state')
+          if (!alive.current) return
+          setState(latest)
+          setModelDraft(modelDraftFrom(latest))
+          setModelEditingId(null)
+          setLastModelTest(null)
+          setModelNotice({ tone: 'ok', text: '已加载最新模型配置。' })
+        } catch (error) {
+          if (!alive.current) return
+          setModelNotice({ tone: 'error', text: error && error.message ? error.message : '加载最新配置失败' })
+        } finally {
+          if (alive.current) setModelBusy('')
+        }
+      }
+
+      const discoverModels = async () => {
+        if (modelBusy) return
+        if (modelsDirty && !askConfirm('刷新模型目录会重新读取官方目录并覆盖未保存的模型修改，继续吗？')) return
+        setModelBusy('discover')
+        setModelNotice(null)
+        setModelConflict(false)
+        try {
+          const data = await request('/models/discover', {})
+          if (!alive.current) return
+          const next = data.state
+          if (!next) throw new Error('刷新完成但未返回最新状态。')
+          setState(next)
+          setModelDraft(modelDraftFrom(next))
+          setLastModelTest(null)
+          const count = next.summary && typeof next.summary.modelCount === 'number' ? next.summary.modelCount : null
+          setModelNotice({ tone: 'ok', text: count === null ? '模型目录已刷新。' : `模型目录已刷新，共 ${count} 个工作模型。` })
+        } catch (error) {
+          if (!alive.current) return
+          setModelNotice({ tone: 'error', text: error && error.message ? error.message : '刷新模型目录失败' })
+          try {
+            const latest = await request('/state')
+            if (alive.current) setState(latest)
+          } catch { /* keep the last known snapshot */ }
+        } finally {
+          if (alive.current) setModelBusy('')
+        }
+      }
+
+      const testModel = async (model, capability) => {
+        if (modelBusy) return
+        setModelBusy(`test:${model.id}`)
+        setLastModelTest(null)
+        try {
+          const data = await request('/models/test', { id: model.id, expectedRevision: state.modelRevision, capability })
+          if (!alive.current) return
+          setLastModelTest({ id: model.id, tone: 'ok', text: modelTestResultText(data) })
+          void refreshSnapshot()
+        } catch (error) {
+          if (!alive.current) return
+          setLastModelTest({ id: model.id, tone: 'error', text: error && error.message ? error.message : '模型测试失败' })
+          void refreshSnapshot()
+        } finally {
+          if (alive.current) setModelBusy('')
+        }
+      }
+
+      const editTimeout = (key, value) => {
+        setTimeoutDraft(prev => prev ? { ...prev, [key]: value } : prev)
+        setTimeoutNotice(null)
+        setTimeoutConflict(false)
+      }
+
+      const saveTimeouts = async () => {
+        if (!timeoutDraft || timeoutBusy) return
+        const checked = validateTimeoutDraft(timeoutDraft)
+        if (!checked.ok) {
+          setTimeoutNotice({ tone: 'error', text: checked.error })
+          return
+        }
+        setTimeoutBusy(true)
+        setTimeoutNotice(null)
+        setTimeoutConflict(false)
+        try {
+          const data = await request('/work-timeouts', { expected: state.workTimeouts, changes: checked.changes })
+          if (!alive.current) return
+          setState(data.state)
+          setTimeoutDraft(timeoutDraftFrom(data.state.workTimeouts))
+          setTimeoutNotice({ tone: 'ok', text: '工作超时设置已保存并生效。' })
+        } catch (error) {
+          if (!alive.current) return
+          setTimeoutConflict(Boolean(error && error.code === 'WORK_TIMEOUT_CONFLICT'))
+          setTimeoutNotice({ tone: 'error', text: error && error.message ? error.message : '保存工作超时设置失败' })
+        } finally {
+          if (alive.current) setTimeoutBusy(false)
+        }
+      }
+
+      const reloadTimeouts = async () => {
+        if (timeoutBusy) return
+        setTimeoutBusy(true)
+        setTimeoutNotice(null)
+        setTimeoutConflict(false)
+        try {
+          const latest = await request('/state')
+          if (!alive.current) return
+          setState(latest)
+          setTimeoutDraft(timeoutDraftFrom(latest.workTimeouts))
+          setTimeoutNotice({ tone: 'ok', text: '已加载最新工作超时设置。' })
+        } catch (error) {
+          if (!alive.current) return
+          setTimeoutNotice({ tone: 'error', text: error && error.message ? error.message : '加载最新超时设置失败' })
+        } finally {
+          if (alive.current) setTimeoutBusy(false)
+        }
+      }
+
+      const loadDiagnostics = async () => {
+        if (diagnosticsBusy) return
+        setDiagnosticsBusy(true)
+        setDiagnosticsError('')
+        try {
+          const data = await request('/diagnostics')
+          if (alive.current) setDiagnostics(data.report || null)
+        } catch (error) {
+          if (alive.current) setDiagnosticsError(error && error.message ? error.message : '读取诊断信息失败')
+        } finally {
+          if (alive.current) setDiagnosticsBusy(false)
+        }
+      }
+
+      const toggleDiagnostics = () => {
+        if (showDiagnostics) {
+          setShowDiagnostics(false)
+          return
+        }
+        setShowDiagnostics(true)
+        if (!diagnostics) void loadDiagnostics()
+      }
+
+      const clearActivities = async () => {
+        if (activityBusy) return
+        if (!askConfirm('确定清空最近活动记录吗？只会清除活动列表，不影响账号、模型和设置。')) return
+        setActivityBusy(true)
+        setNotice(null)
+        try {
+          const data = await request('/activities/clear', {})
+          if (!alive.current) return
+          setState(data.state)
+          setNotice({ tone: 'ok', text: '最近活动记录已清空。' })
+        } catch (error) {
+          if (!alive.current) return
+          setNotice({ tone: 'error', text: error && error.message ? error.message : '清空活动记录失败' })
+        } finally {
+          if (alive.current) setActivityBusy(false)
+        }
+      }
+
+      const applyAccountState = next => {
+        if (!next || typeof next !== 'object') return
+        activeAccountRef.current = next.account ? next.account.id : null
+        setState(next)
+        setModelDraft(modelDraftFrom(next))
+        setModelEditingId(null)
+        setModelNotice(null)
+        setModelConflict(false)
+        setLastModelTest(null)
+        setQuotaError('')
+        setCheckinError('')
+        setCheckinAction(null)
+        setNotice(null)
+      }
+
+      if (!state || !draft || !modelDraft || !timeoutDraft) {
         return h('div', { className: 'dw' },
           h(Header, { state: null }),
           h('div', { className: 'dw-card dw-center' },
@@ -916,8 +1889,13 @@ window.__ModuleLoader__.load({
       }
       const syncCard = {
         value: formatTime(account && account.capturedAt),
-        sub: `登录态：${loginLabel(state.loginState)}`,
+        sub: `登录态：${loginStateText(state)}`,
       }
+      const timeoutFields = [
+        { key: 'firstResponseSeconds', label: '首段响应超时（秒）', hint: '1–3600 秒；从提交到收到第一段模型内容。' },
+        { key: 'idleSeconds', label: '空闲超时（秒）', hint: '1–3600 秒；两段模型输出之间允许的最长等待。' },
+        { key: 'totalMinutes', label: '单次任务总时限（分钟）', hint: '1–240 分钟；不能短于首段响应或空闲超时。' },
+      ]
 
       return h('div', { className: 'dw' },
         h(Header, { state }),
@@ -939,6 +1917,7 @@ window.__ModuleLoader__.load({
           h(StatCard, { label: '工作模型', value: modelCard.value, sub: modelCard.sub }),
           h(StatCard, { label: '最近同步', value: syncCard.value, sub: syncCard.sub }),
         ),
+        h(AccountsCard, { state, onState: applyAccountState }),
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
             h('div', { className: 'dw-card-title' }, '连接与设置'),
@@ -970,16 +1949,128 @@ window.__ModuleLoader__.load({
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
             h('div', { className: 'dw-card-title' }, '模型目录'),
+            h('div', { className: 'dw-card-sub' }, '可编辑、排序和启停；刷新可能启动豆包客户端，测试会发起真实请求并可能消耗积分'),
             h('span', { className: 'dw-count' }, `${summary.enabledCount} 已启用 / ${summary.modelCount} 工作模型`),
           ),
-          state.models && state.models.length
-            ? h('div', { className: 'dw-list' }, state.models.map(model => h(ModelRow, { key: model.id, model })))
-            : h('div', { className: 'dw-empty' }, '还没有模型目录，点击下方「重新同步」获取。'),
+          modelNotice
+            ? h('div', { className: 'dw-section-notice ' + modelNotice.tone, role: modelNotice.tone === 'error' ? 'alert' : 'status' },
+                modelNotice.text,
+                modelNotice.tone === 'error' && modelConflict
+                  ? h('button', { type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(modelBusy), onClick: () => { void reloadModels() } }, '重新加载最新配置')
+                  : null,
+              )
+            : null,
+          modelDraft.models.length
+            ? h('div', { className: 'dw-list' }, modelDraft.models.map((model, index) => h(ModelRow, {
+                key: model.id, model, index, count: modelDraft.models.length,
+                editing: modelEditingId === model.id, dirty: modelsDirty, busy: modelBusy, testResult: lastModelTest,
+                onToggle: value => editModel(model.id, { enabled: value }),
+                onMove: delta => moveModelBy(index, delta),
+                onEdit: open => setModelEditingId(open ? model.id : null),
+                onChange: patch => editModel(model.id, patch),
+                onTest: capability => { void testModel(model, capability) },
+              })))
+            : h('div', { className: 'dw-empty' }, '还没有模型目录，点击下方「刷新模型目录」或「重新同步」获取。'),
+          h('div', { className: 'dw-card-foot' },
+            h('span', { className: 'dw-foot-note' }, modelsDirty ? '有未保存的模型修改。' : '模型配置与已保存一致。'),
+            h('div', { className: 'dw-foot-actions' },
+              h('button', {
+                type: 'button', className: 'dw-btn', disabled: Boolean(modelBusy), 'aria-busy': modelBusy === 'discover',
+                onClick: () => { void discoverModels() },
+              }, modelBusy === 'discover' ? '正在刷新模型目录…' : '刷新模型目录'),
+              h('button', {
+                type: 'button', className: 'dw-btn', disabled: !modelsDirty || Boolean(modelBusy),
+                onClick: discardModelDraft,
+              }, '撤销修改'),
+              h('button', {
+                type: 'button', className: 'dw-btn', disabled: Boolean(modelBusy), 'aria-busy': modelBusy === 'reload',
+                onClick: () => { void reloadModels() },
+              }, modelBusy === 'reload' ? '加载中…' : '重新加载'),
+              h('button', {
+                type: 'button', className: 'dw-btn primary', disabled: !modelsDirty || Boolean(modelBusy),
+                'aria-busy': modelBusy === 'save', onClick: () => { void saveModels() },
+              }, modelBusy === 'save' ? '保存中…' : '保存模型配置'),
+            ),
+          ),
+        ),
+        h('section', { className: 'dw-card' },
+          h('div', { className: 'dw-card-head' },
+            h('div', { className: 'dw-card-title' }, '工作超时'),
+            h('div', { className: 'dw-card-sub' }, '限制单次请求的等待时间，保存后作用于后续请求'),
+          ),
+          h('div', { className: 'dw-timeout-grid' }, timeoutFields.map(field => h('label', { key: field.key, className: 'dw-timeout-field' },
+            h('span', null, field.label),
+            h('input', {
+              className: 'dw-timeout-input', type: 'text', inputMode: 'numeric', value: timeoutDraft[field.key],
+              disabled: timeoutBusy, 'aria-label': field.label,
+              onChange: event => editTimeout(field.key, event.target.value),
+            }),
+            h('span', { className: 'dw-timeout-hint' }, field.hint),
+          ))),
+          timeoutNotice
+            ? h('div', { className: 'dw-section-notice ' + timeoutNotice.tone, role: timeoutNotice.tone === 'error' ? 'alert' : 'status' },
+                timeoutNotice.text,
+                timeoutNotice.tone === 'error' && timeoutConflict
+                  ? h('button', { type: 'button', className: 'dw-btn dw-btn-sm', disabled: timeoutBusy, onClick: () => { void reloadTimeouts() } }, '重新加载最新设置')
+                  : null,
+              )
+            : null,
+          h('div', { className: 'dw-card-foot' },
+            h('span', { className: 'dw-foot-note' }, timeoutDirty ? '有未保存的超时修改。' : '超时设置与已保存一致。'),
+            h('div', { className: 'dw-foot-actions' },
+              h('button', {
+                type: 'button', className: 'dw-btn', disabled: !timeoutDirty || timeoutBusy,
+                onClick: () => { setTimeoutDraft(timeoutDraftFrom(state.workTimeouts)); setTimeoutNotice(null); setTimeoutConflict(false) },
+              }, '撤销修改'),
+              h('button', {
+                type: 'button', className: 'dw-btn primary', disabled: !timeoutDirty || timeoutBusy,
+                'aria-busy': timeoutBusy, onClick: () => { void saveTimeouts() },
+              }, timeoutBusy ? '保存中…' : '保存超时设置'),
+            ),
+          ),
+        ),
+        h('section', { className: 'dw-card' },
+          h('div', { className: 'dw-card-head' },
+            h('div', { className: 'dw-card-title' }, '诊断与维护'),
+            h('div', { className: 'dw-card-sub' }, '只显示不含 Cookie 与账号标识的运行摘要'),
+            h('div', { className: 'dw-diag-actions' },
+              h('button', {
+                type: 'button', className: 'dw-btn dw-btn-sm', 'aria-expanded': Boolean(showDiagnostics),
+                onClick: toggleDiagnostics,
+              }, showDiagnostics ? '收起诊断' : '查看诊断'),
+            ),
+          ),
+          showDiagnostics
+            ? h(React.Fragment, null,
+                diagnosticsError ? h('div', { className: 'dw-section-notice error', role: 'alert' }, diagnosticsError) : null,
+                h('div', { className: 'dw-card-foot' },
+                  h('span', { className: 'dw-foot-note' }, diagnostics ? '以下为最近一次读取的本机诊断摘要。' : '正在读取诊断信息…'),
+                  h('div', { className: 'dw-foot-actions' },
+                    h('button', {
+                      type: 'button', className: 'dw-btn', disabled: diagnosticsBusy, 'aria-busy': diagnosticsBusy,
+                      onClick: () => { void loadDiagnostics() },
+                    }, diagnosticsBusy ? '读取中…' : '刷新诊断'),
+                  ),
+                ),
+                diagnostics
+                  ? h('div', { className: 'dw-diag-list', 'aria-live': 'polite' }, diagnosticsRows(diagnostics).map(row => h('div', { key: row.label, className: 'dw-diag-item' },
+                      h('div', { className: 'dw-diag-label' }, row.label),
+                      h('div', { className: 'dw-diag-value' }, row.value),
+                      row.sub ? h('div', { className: 'dw-diag-sub' }, row.sub) : null,
+                    )))
+                  : null,
+              )
+            : null,
         ),
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
             h('div', { className: 'dw-card-title' }, '最近活动'),
             h('div', { className: 'dw-card-sub' }, '仅展示最近 12 条，用于确认同步与请求状态'),
+            h('button', {
+              type: 'button', className: 'dw-btn dw-btn-sm dw-head-action',
+              disabled: activityBusy || !(state.activities && state.activities.length),
+              'aria-busy': activityBusy, onClick: () => { void clearActivities() },
+            }, activityBusy ? '清空中…' : '清空活动'),
           ),
           state.activities && state.activities.length
             ? h('div', { className: 'dw-acts' }, state.activities.map((item, index) => h(ActivityRow, { key: item.id || index, item })))
@@ -1012,6 +2103,12 @@ window.__ModuleLoader__.load({
       ))
     }
 
-    return { name: 'dsh-doubao-work-client', inject: ['slots'], apply, __test: { SettingsPage, request, formatTime, formatCredits, quotaWindowView, checkinView, selectedProviderOf, composerCreditsSnapshot, confirmationView, ConfirmationDock, transportLabel, transportDesc, MODEL_TAGS: null, CSS, ROUTE } }
+    return { name: 'dsh-doubao-work-client', inject: ['slots'], apply, __test: {
+      SettingsPage, AccountsCard, request, createRequestError, loginStateText, formatTime, formatCredits, quotaWindowView, checkinView,
+      selectedProviderOf, composerCreditsSnapshot, confirmationView, confirmationQueue, ConfirmationDock, transportLabel, transportDesc,
+      cloneModels, modelDraftFrom, modelForSave, moveModel, modelSourceText, modelTestCapabilities, defaultModelTestCapability,
+      modelTestResultText, timeoutDraftFrom, timeoutDraftDirty, timeoutChangesFromDraft, validateTimeoutDraft,
+      bridgeStatusLabel, storageLabel, diagnosticsRows, askConfirm, backupFilename, accountRequestText, backupFileText, MODEL_TAGS: null, CSS, ROUTE,
+    } }
   },
 })

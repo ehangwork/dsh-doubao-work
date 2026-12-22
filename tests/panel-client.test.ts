@@ -41,6 +41,49 @@ test('the verification waiting card is distinct from an upstream approval', () =
   assert.equal(approval.kicker, '豆包请求确认')
 })
 
+test('login state copy distinguishes a saved account from an active browser verification', () => {
+  const { loginStateText } = client.__test
+  assert.equal(loginStateText({ account: { id: 'acct', source: 'local', capturedAt: '2026-12-22T02:00:00.000Z' }, loginState: 'idle' }), '已保存登录态')
+  assert.equal(loginStateText({ account: { id: 'acct' }, loginState: 'success' }), '登录态已确认')
+  assert.equal(loginStateText({ account: { id: 'acct' }, loginState: 'waiting' }), '验证中')
+  assert.equal(loginStateText({ account: { id: 'acct' }, loginState: 'error' }), '上次同步失败')
+  assert.equal(loginStateText({ account: null, loginState: 'idle' }), '待同步')
+})
+
+test('request errors keep the server status, business code and payload', async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      ok: false, error: '模型配置已更新，请加载最新配置后重新调整。', code: 'MODEL_CONFIG_CONFLICT',
+    }), { status: 409, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    await assert.rejects(client.__test.request('/models/save', {}), (failure: any) => {
+      assert.equal(failure.message, '模型配置已更新，请加载最新配置后重新调整。')
+      assert.equal(failure.status, 409)
+      assert.equal(failure.code, 'MODEL_CONFIG_CONFLICT')
+      assert.equal(failure.payload.code, 'MODEL_CONFIG_CONFLICT')
+      return true
+    })
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, value: 1 }), { status: 200 })) as typeof fetch
+    assert.deepEqual(await client.__test.request('/state'), { ok: true, value: 1 })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  const { createRequestError } = client.__test
+  const network = createRequestError('无法连接', 0, 'NETWORK')
+  assert.equal(network.status, 0)
+  assert.equal(network.code, 'NETWORK')
+})
+
+test('transport descriptions mention client startup and page readiness instead of requiring a pre-opened port', () => {
+  const { transportDesc } = client.__test
+  assert.match(transportDesc('auto'), /直连/)
+  assert.match(transportDesc('auto'), /启动/)
+  assert.match(transportDesc('auto'), /页面就绪/)
+  assert.match(transportDesc('bridge'), /未运行时.*启动/)
+  assert.match(transportDesc('bridge'), /自动重启/)
+  assert.match(transportDesc('direct'), /不启动/)
+})
+
 test('quota formatting shows balance details and percentage windows without inventing data', () => {
   assert.equal(formatCredits(8042), '8,042')
   assert.equal(formatCredits(12.5), '12.5')
@@ -142,4 +185,154 @@ test('composer readout tracks the next provider first and registers in the compo
   assert.equal(confirmation.definition.id, 'dsh-doubao-work-confirmation')
   assert.equal(confirmation.definition.order, 0)
   assert.equal(confirmation.component, client.__test.ConfirmationDock)
+})
+
+test('confirmation queue reports how many requests wait and names the next ones', () => {
+  const { confirmationQueue } = client.__test
+  const empty = confirmationQueue(null)
+  assert.equal(empty.first, null)
+  assert.equal(empty.count, 0)
+  assert.equal(empty.queueNote, '')
+  const single = confirmationQueue([{ id: 'one', title: '允许打开文件吗？' }])
+  assert.equal(single.first.id, 'one')
+  assert.equal(single.count, 1)
+  assert.equal(single.queueNote, '')
+  const multiple = confirmationQueue([
+    { id: 'one', title: '允许 A' },
+    { id: 'two', title: '允许 B' },
+    { id: 'three' },
+    { id: 42 },
+    null,
+  ])
+  assert.equal(multiple.first.id, 'one')
+  assert.equal(multiple.count, 3)
+  assert.match(multiple.queueNote, /另有 2 条待确认/)
+  assert.match(multiple.queueNote, /允许 B/)
+  assert.match(multiple.queueNote, /豆包待确认请求/)
+})
+
+test('model drafts preserve hidden catalog metadata and normalize edited numeric fields for saving', () => {
+  const { modelDraftFrom, modelForSave, moveModel, modelSourceText } = client.__test
+  const original = {
+    id: 'work', name: 'Work', modelItemKey: '101', mode: 'work', source: 'remote', enabled: true,
+    contextWindow: 128000, maxTokens: 8192, images: true, reasoning: true, tools: true, thinking: 'auto',
+    reasonLevels: undefined, reasoningLevels: [{ id: 'auto', name: '自动', level: 1 }],
+    defaultReasoningEffort: 'auto', badge: '推荐', multiplier: '0.50x', subscriptionRequired: true,
+  }
+  const state = { models: [original], modelRevision: 7, account: { id: 'acct' } }
+  const draft = modelDraftFrom(state)
+  draft.models[0].name = '改名'
+  assert.equal(original.name, 'Work', 'the draft must not mutate the last loaded snapshot')
+  assert.deepEqual(draft.models[0].reasoningLevels, original.reasoningLevels)
+  assert.equal(draft.revision, 7)
+  assert.equal(draft.accountId, 'acct')
+
+  const saved = modelForSave({ ...draft.models[0], contextWindow: '256000', maxTokens: '4096' })
+  assert.equal(saved.contextWindow, 256000)
+  assert.equal(saved.maxTokens, 4096)
+  assert.equal(saved.badge, '推荐')
+  assert.equal(saved.multiplier, '0.50x')
+  assert.equal(saved.defaultReasoningEffort, 'auto')
+  assert.equal(saved.subscriptionRequired, true)
+  assert.deepEqual(saved.reasoningLevels, original.reasoningLevels)
+  assert.equal(modelForSave({ ...saved, contextWindow: '' }).contextWindow, '', 'invalid values stay for backend validation')
+  assert.equal(modelForSave({ ...saved, maxTokens: '12.5' }).maxTokens, '12.5')
+
+  const models = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  assert.deepEqual(moveModel(models, 0, 1).map((item: { id: string }) => item.id), ['b', 'a', 'c'])
+  assert.deepEqual(moveModel(models, 2, -1).map((item: { id: string }) => item.id), ['a', 'c', 'b'])
+  const edge = moveModel(models, 0, -1)
+  assert.deepEqual(edge.map((item: { id: string }) => item.id), ['a', 'b', 'c'])
+  assert.notEqual(edge, models)
+  assert.equal(modelSourceText('remote'), '官方目录')
+  assert.equal(modelSourceText('fallback'), '内置或补充')
+  assert.equal(modelSourceText('manual'), '手动配置')
+})
+
+test('model test choices follow capabilities and outcomes stay readable without image payloads', () => {
+  const { modelTestCapabilities, defaultModelTestCapability, modelTestResultText } = client.__test
+  assert.deepEqual(modelTestCapabilities({ id: 'image-gen', reasoning: false, images: false }), [{ value: 'image-generation', label: '生图测试' }])
+  assert.deepEqual(modelTestCapabilities({ id: 'work', reasoning: true, images: true }).map((item: { value: string }) => item.value), ['text', 'reasoning', 'image-input'])
+  assert.deepEqual(modelTestCapabilities({ id: 'work', reasoning: false, images: false }).map((item: { value: string }) => item.value), ['text'])
+  assert.equal(defaultModelTestCapability({ id: 'image-gen' }), 'image-generation')
+  assert.equal(defaultModelTestCapability({ id: 'work' }), 'text')
+  assert.match(modelTestResultText({ capability: 'text', latencyMs: 42 }), /文本对话请求通过.*42 ms/)
+  assert.match(modelTestResultText({ capability: 'image-input' }), /图片输入识别通过/)
+  assert.match(modelTestResultText({ capability: 'reasoning', reasoningVisible: true }), /已收到可见思考内容/)
+  assert.match(modelTestResultText({ capability: 'reasoning', reasoningVisible: false }), /未收到可见思考内容/)
+  const generated = modelTestResultText({ capability: 'image-generation', images: [{ data: 'private-one' }, { data: 'private-two' }] })
+  assert.match(generated, /返回 2 张图片/)
+  assert.doesNotMatch(generated, /private/)
+})
+
+test('work timeout drafts validate integer ranges and reject a total shorter than other waits', () => {
+  const { timeoutDraftFrom, timeoutDraftDirty, timeoutChangesFromDraft, validateTimeoutDraft } = client.__test
+  const saved = { firstResponseSeconds: 180, idleSeconds: 180, totalMinutes: 30 }
+  const draft = timeoutDraftFrom(saved)
+  assert.deepEqual(draft, { firstResponseSeconds: '180', idleSeconds: '180', totalMinutes: '30' })
+  assert.equal(timeoutDraftDirty(draft, saved), false)
+  assert.equal(timeoutDraftDirty({ ...draft, idleSeconds: '120' }, saved), true)
+  assert.deepEqual(timeoutChangesFromDraft({ ...draft, idleSeconds: '120' }), { firstResponseSeconds: 180, idleSeconds: 120, totalMinutes: 30 })
+  assert.deepEqual(validateTimeoutDraft({ ...draft, idleSeconds: '120' }), { ok: true, changes: { firstResponseSeconds: 180, idleSeconds: 120, totalMinutes: 30 } })
+  for (const patch of [{ firstResponseSeconds: '0' }, { idleSeconds: '3601' }, { totalMinutes: '241' }, { totalMinutes: '0' }, { firstResponseSeconds: '12.5' }, { idleSeconds: '' }]) {
+    assert.equal(validateTimeoutDraft({ ...draft, ...patch }).ok, false)
+  }
+  const tooShort = validateTimeoutDraft({ ...draft, totalMinutes: '2' })
+  assert.equal(tooShort.ok, false)
+  assert.match(tooShort.error, /总时限/)
+  assert.equal(validateTimeoutDraft({ ...draft, firstResponseSeconds: '3600', idleSeconds: '3600', totalMinutes: '60' }).ok, true)
+})
+
+test('diagnostics rows show safe operational fields and omit credential bindings and identities', () => {
+  const { diagnosticsRows, bridgeStatusLabel, storageLabel } = client.__test
+  const report = {
+    plugin: 'dsh-doubao-work', version: '0.1.0', platform: 'darwin', runtime: 'v24', accountCount: 2,
+    pausedAccountCount: 1, coolingAccountCount: 1, autoSwitch: true, accountSwitchSupported: true, accountPoolCount: 2,
+    credentialSource: 'local-session', modelCount: 5, enabledModelCount: 3, catalogSource: ['remote', 'fallback'],
+    loginState: 'idle', storage: 'local-owner-only-file-aes-gcm', toolExecution: 'harness-declared-tools-only',
+    credentialBinding: { accountId: 'PRIVATE-ACCOUNT', deviceId: 'PRIVATE-DEVICE' },
+    credentialRecovery: { userId: 'PRIVATE-USER' },
+    bridge: { checkedAt: '2026-12-22T02:00:00.000Z', state: { code: 'debug-port-off', port: 9222, clientRunning: true, clientFound: true } },
+  }
+  const rows = diagnosticsRows(report)
+  const text = JSON.stringify(rows)
+  assert.doesNotMatch(text, /PRIVATE-ACCOUNT|PRIVATE-DEVICE|PRIVATE-USER|credentialBinding|credentialRecovery/)
+  assert.match(text, /dsh-doubao-work 0\.1\.0/)
+  assert.match(text, /darwin.*v24/)
+  assert.match(text, /2 个已保存/)
+  assert.match(text, /1 个暂停 · 1 个冷却等待/)
+  assert.match(text, /3 \/ 5 已启用/)
+  assert.match(text, /remote、fallback/)
+  assert.match(text, /AES-GCM/)
+  assert.match(text, /客户端未开启调试端口/)
+  assert.match(text, /端口 9222/)
+  assert.match(text, /仅使用 Harness 声明的工具/)
+  assert.equal(bridgeStatusLabel('ready'), '签名桥连接正常')
+  assert.match(bridgeStatusLabel('probe-failed'), /无法确认/)
+  assert.equal(storageLabel('local-owner-only-file-dpapi'), '仅本机账号可读（Windows DPAPI）')
+  assert.deepEqual(diagnosticsRows(null), [])
+})
+
+test('confirmation helper requires explicit consent before destructive or replacing actions', () => {
+  const { askConfirm } = client.__test
+  const seen: string[] = []
+  assert.equal(askConfirm('继续吗？', (message: string) => { seen.push(message); return true }), true)
+  assert.equal(askConfirm('继续吗？', () => false), false)
+  assert.deepEqual(seen, ['继续吗？'])
+})
+
+test('account backup helpers format filenames, request state labels and downloadable JSON', () => {
+  const { backupFilename, accountRequestText, backupFileText, formatTime, AccountsCard } = client.__test
+  assert.equal(typeof AccountsCard, 'function')
+  assert.equal(backupFilename(new Date(2026, 11, 22)), 'dsh-doubao-work-accounts-20261222.json')
+  assert.equal(backupFilename(new Date(2026, 0, 5)), 'dsh-doubao-work-accounts-20260105.json')
+  assert.equal(accountRequestText(null), '')
+  assert.equal(accountRequestText({ state: 'cooldown' }), '请求冷却中')
+  const retryAt = '2026-12-22T03:04:05.000Z'
+  assert.equal(accountRequestText({ state: 'cooldown', retryAt }), `请求冷却至 ${formatTime(retryAt)}`)
+  assert.match(accountRequestText({ state: 'paused', code: 'RISK_CHALLENGE' }), /请求已暂停.*RISK_CHALLENGE/)
+  assert.equal(accountRequestText({ state: 'ready' }), '')
+  const backup = { format: 'dsh-doubao-dock.accounts', version: 1, accounts: [{ label: '测试', session: { cookie: 'x' } }] }
+  assert.equal(backupFileText(backup), JSON.stringify(backup, null, 2) + '\n')
+  assert.deepEqual(JSON.parse(backupFileText(backup)), backup)
 })

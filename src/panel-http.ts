@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { DockService, HttpError, publicError } from './service.js'
 import type { ConfirmationBroker } from './confirmations.js'
+import { ACCOUNT_IMPORT_MAX_BYTES } from './validation.js'
 
 export const PANEL_PREFIX = '/plugins/dsh-doubao-work'
-export const PANEL_ROUTES = ['/state', '/settings', '/refresh', '/quota', '/quota/refresh', '/checkin', '/checkin/status', '/checkin/settings', '/confirmation', '/confirmation/answer', '/models/save', '/models/discover', '/models/test', '/work-timeouts', '/activities/clear', '/diagnostics'] as const
+export const PANEL_ROUTES = ['/state', '/settings', '/refresh', '/quota', '/quota/refresh', '/checkin', '/checkin/status', '/checkin/settings', '/confirmation', '/confirmation/answer', '/models/save', '/models/discover', '/models/test', '/work-timeouts', '/activities/clear', '/diagnostics', '/accounts/activate', '/accounts/save', '/accounts/remove', '/accounts/auto-switch', '/accounts/export', '/accounts/import-file'] as const
 const MAX_BODY = 32 * 1024
+const ACCOUNT_IMPORT_BODY_LIMIT = ACCOUNT_IMPORT_MAX_BYTES + 64 * 1024
 
 function isLoopbackHost(host: string | undefined): boolean {
   if (!host) return false
@@ -33,7 +35,7 @@ function guardOrigin(req: IncomingMessage): void {
   } catch { throw new HttpError(403, '请求来源不匹配。', 'ORIGIN') }
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage, maxBytes = MAX_BODY): Promise<unknown> {
   if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
     throw new HttpError(415, '请使用 application/json。', 'CONTENT_TYPE')
   }
@@ -42,7 +44,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     size += bytes.length
-    if (size > MAX_BODY) throw new HttpError(413, '请求内容过大。', 'BODY_TOO_LARGE')
+    if (size > maxBytes) throw new HttpError(413, '请求内容过大。', 'BODY_TOO_LARGE')
     chunks.push(bytes)
   }
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)) || '{}') }
@@ -119,6 +121,23 @@ export function handlePanelHttp(service: DockService, req: IncomingMessage, res:
         await readJson(req)
         await service.dispatch('POST', '/activities/clear', {}, { signal })
         result = { ok: true, state: service.panelSnapshot() }
+      } else if (method === 'POST' && path === '/accounts/activate') {
+        const activated = await service.dispatch('POST', '/accounts/activate', await readJson(req), { signal })
+        result = { ...activated, ok: true, state: service.panelSnapshot() }
+      } else if (method === 'POST' && path === '/accounts/save') {
+        await service.dispatch('POST', '/accounts/save', await readJson(req), { signal })
+        result = { ok: true, state: service.panelSnapshot() }
+      } else if (method === 'POST' && path === '/accounts/remove') {
+        await service.dispatch('POST', '/accounts/remove', await readJson(req), { signal })
+        result = { ok: true, state: service.panelSnapshot() }
+      } else if (method === 'POST' && path === '/accounts/auto-switch') {
+        await service.dispatch('POST', '/accounts/auto-switch', await readJson(req), { signal })
+        result = { ok: true, state: service.panelSnapshot() }
+      } else if (method === 'POST' && path === '/accounts/export') {
+        result = await service.dispatch('POST', '/accounts/export', await readJson(req), { signal })
+      } else if (method === 'POST' && path === '/accounts/import-file') {
+        const imported = await service.dispatch('POST', '/accounts/import-file', await readJson(req, ACCOUNT_IMPORT_BODY_LIMIT), { signal })
+        result = { ok: true, added: imported.added, updated: imported.updated, failed: imported.failed, results: imported.results, state: service.panelSnapshot() }
       } else throw new HttpError(405, '请求方法或路径不受支持。', 'METHOD_NOT_ALLOWED')
       if (!res.destroyed) { res.statusCode = 200; res.end(JSON.stringify(result)) }
     } catch (error) {
