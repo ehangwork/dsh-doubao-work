@@ -9,6 +9,7 @@ import { DockStore } from '../src/store.js'
 import { handlePanelHttp, PANEL_PREFIX } from '../src/panel-http.js'
 import type { DoubaoClient } from '../src/doubao/client.js'
 import { ACCOUNT_BACKUP_FORMAT } from '../src/validation.js'
+import type { BrowserLoginManager } from '../src/auth.js'
 
 const now = '2026-12-22T00:00:00.000Z'
 const secretA = 'sessionid=panel-accounts-secret-a'
@@ -178,4 +179,66 @@ test('panel exports backup only on the explicit route and imports large backups 
   assert.equal(removed.state.account.id, first.id, 'removing the active account selects the first remaining account')
   assert.equal(removed.state.accounts.some((account: { id: string }) => account.id === second.id), false)
   assert.doesNotMatch(JSON.stringify(removed), /panel-accounts-secret|Panel Accounts Browser/)
+})
+
+test('panel exposes browser login status, start and cancel routes', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'doubao-panel-login-'))
+  const store = new DockStore(directory)
+  store.saveSession(session(secretA), { userId: 'panel-login-user-a', nickname: '登录测试账号' }, '已有账号', 'local')
+  let current = { state: 'idle', message: '尚未开始登录' }
+  const calls: string[] = []
+  const fakeLogin = {
+    status: () => ({ ...current }),
+    start: () => {
+      calls.push('start')
+      current = { state: 'starting', message: '正在打开独立登录浏览器…' }
+      return { ...current }
+    },
+    cancel: async () => {
+      calls.push('cancel')
+      current = { state: 'cancelled', message: '已取消登录，未保存未完成的会话。' }
+      return { ...current }
+    },
+  } as unknown as BrowserLoginManager
+  const service = new DockService({ store, createLogin: () => fakeLogin })
+  const server = createServer((req, res) => { void handlePanelHttp(service, req, res) })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const base = `http://127.0.0.1:${address.port}${PANEL_PREFIX}`
+  t.onTestFinished(async () => {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await service.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  })
+
+  const statusResponse = await fetch(base + '/login/status')
+  const status = await json(statusResponse)
+  assert.equal(statusResponse.status, 200)
+  assert.equal(status.ok, true)
+  assert.equal(status.login.state, 'idle')
+  assert.equal(status.state, 'idle')
+
+  const startedResponse = await post(base + '/login/start', { label: '新账号' })
+  const started = await json(startedResponse)
+  assert.equal(startedResponse.status, 200)
+  assert.equal(started.ok, true)
+  assert.equal(started.login.state, 'starting')
+  assert.ok(started.state && Array.isArray(started.state.accounts), 'start response includes the current panel snapshot')
+  assert.deepEqual(calls, ['start'])
+
+  const cancelledResponse = await post(base + '/login/cancel', {})
+  const cancelled = await json(cancelledResponse)
+  assert.equal(cancelledResponse.status, 200)
+  assert.equal(cancelled.ok, true)
+  assert.equal(cancelled.login.state, 'cancelled')
+  assert.ok(cancelled.state && Array.isArray(cancelled.state.accounts))
+  assert.deepEqual(calls, ['start', 'cancel'])
+
+  const invalidStart = await post(base + '/login/start', { label: '超长名称'.repeat(30) })
+  const invalid = await json(invalidStart)
+  assert.equal(invalidStart.status, 400)
+  assert.equal(invalid.code, 'INVALID_INPUT')
+  assert.deepEqual(calls, ['start', 'cancel'])
 })

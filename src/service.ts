@@ -262,9 +262,8 @@ export class DockService {
     this.startAutoCheckin()
     const account=this.getAccount()
     if(account)void this.resolveProject(account).catch(()=>{})
-    // No browser-login UI exists in this fork. On a fresh store, pick up the
-    // desktop client's login in the background so the provider has a catalog
-    // before the Host asks for its models.
+    // On a fresh store, pick up the desktop client's login in the background so
+    // the provider has a catalog before the Host asks for its models.
     if(!account)void this.ensureDesktopAccount().catch(error=>{try{this.recordError('account.desktop',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}})
     }catch(error){
       this.disposed=true;this.lifecycleController.abort();clearInterval(this.checkinTimer)
@@ -287,11 +286,12 @@ export class DockService {
   panelSnapshot():Record<string,unknown>{
     const account=this.getAccount(),models=this.getModels(),state=this.store.snapshot('accounts','activeAccountId','autoSwitch','accountPoolIds','activities','quota','checkins','checkinChecks','autoCheckin','modelRevision','workTimeouts'),work=models.filter(model=>model.id!=='image-gen')
     const accountRequests=this.accountRequests(state.accounts)
-    const accounts=state.accounts.map(row=>({id:row.id,label:row.label,source:row.source,createdAt:row.createdAt,capturedAt:row.session.capturedAt,verified:Boolean(row.identity?.userId),request:accountRequests[row.id]??null}))
+    const checkinPlans=this.checkinPlans(state.accounts,state.autoCheckin)
+    const accounts=state.accounts.map(row=>({id:row.id,label:row.label,source:row.source,createdAt:row.createdAt,capturedAt:row.session.capturedAt,verified:Boolean(row.identity?.userId),request:accountRequests[row.id]??null,checkin:state.checkins[row.id]??null,checkinCheck:state.checkinChecks[row.id]??null,checkinPlan:checkinPlans[row.id]??null}))
     const quota=account?state.quota[account.id]??null:null
     const checkin=account?state.checkins[account.id]??null:null
     const checkinCheck=account?state.checkinChecks[account.id]??null:null
-    const checkinPlan=account?this.checkinPlans([account],state.autoCheckin)[account.id]??null:null
+    const checkinPlan=account?checkinPlans[account.id]??null:null
     return{
       ok:true,provider:'doubao',version:VERSION,
       account:account?{id:account.id,label:account.label,source:account.source,capturedAt:account.session.capturedAt,userId:account.identity?.userId,nickname:account.identity?.nickname}:null,

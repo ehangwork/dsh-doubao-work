@@ -140,6 +140,45 @@ test('checkin status covers signed, unavailable, review, retry, pending, and dis
   assert.equal(checkinView({ ...base, checkinEnabled: false }).badge, '暂不可用')
 })
 
+test('account rows derive their own check-in state and summarize a batch across accounts', () => {
+  const { accountCheckinView, checkinAllSummary } = client.__test
+  const base = {
+    account: { id: 'active' }, checkinToday: today, checkinEnabled: true, autoCheckin: false,
+    checkin: { date: today, status: 'success', reward: 40 }, checkinCheck: null, checkinPlan: null,
+  }
+  const retrying = accountCheckinView({
+    id: 'second', label: '备用账号',
+    checkin: { date: today, status: 'error', code: 'CHECKIN_UNCONFIRMED', message: '签到结果待核对。' },
+    checkinCheck: { date: today, status: 'pending' },
+    checkinPlan: { state: 'retry', retryAt: '2026-12-21T15:00:00.000Z', message: '官方页面已确认今日尚未签到，可以安全重试。' },
+  }, base)
+  assert.equal(retrying.badge, '可重试', 'the row reads that account\'s claim instead of the active account\'s signed state')
+  assert.equal(retrying.canCheckin, true)
+  assert.equal(retrying.primaryLabel, '重试签到')
+  const pending = accountCheckinView({
+    id: 'fresh', checkin: null, checkinCheck: { date: today, status: 'pending', message: '官方活动显示今日尚未签到。' }, checkinPlan: null,
+  }, base)
+  assert.equal(pending.badge, '今日未签')
+  assert.equal(pending.canCheckin, true)
+  assert.equal(accountCheckinView({ id: 'done', checkin: { date: today, status: 'success', reward: 10 } }, { ...base, account: { id: 'someone-else' } }).badge, '今日已签')
+  assert.equal(accountCheckinView({ id: 'off' }, { ...base, checkinEnabled: false }).canCheckin, false)
+
+  const failed = checkinAllSummary({
+    succeeded: 2, failed: 1, skipped: 1, reviewCount: 1, blockedCount: 0,
+    results: [
+      { accountId: 'a', ok: true, status: 'success' },
+      { accountId: 'b', ok: true, status: 'unavailable' },
+      { accountId: 'second', ok: false, error: '网络连接失败。', code: 'TIMEOUT' },
+    ],
+  }, [{ id: 'second', label: '备用账号' }])
+  assert.equal(failed.tone, 'error')
+  assert.match(failed.text, /成功 2 个/)
+  assert.match(failed.text, /无活动 1 个/)
+  assert.match(failed.text, /失败 1 个（备用账号：网络连接失败。）/)
+  assert.match(failed.text, /待核对 1 个/)
+  assert.equal(checkinAllSummary({ succeeded: 2, failed: 0, skipped: 0, reviewCount: 0, blockedCount: 0, results: [] }, []).tone, 'ok')
+})
+
 test('composer credit readout formats balance and preserves the last value on refresh errors', () => {
   const quota = { planName: '标准套餐', available: 8042, expiringSoon: 5942, updatedAt: '2026-12-21T13:22:30.000Z' }
   const ready = composerCreditsSnapshot(quota, '')
@@ -345,7 +384,7 @@ test('account backup helpers format filenames, request state labels and download
 })
 
 test('account operations preserve unsaved model drafts unless the active account changes', () => {
-  const { accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage } = client.__test
+  const { accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage, shouldResetModelDraft } = client.__test
   const a = { account: { id: 'acct-a' }, modelRevision: 3, models: [] }
   const aRenamed = { account: { id: 'acct-a', label: '改名' }, modelRevision: 3, models: [{ id: 'draft' }] }
   const b = { account: { id: 'acct-b' }, modelRevision: 3, models: [] }
@@ -364,4 +403,18 @@ test('account operations preserve unsaved model drafts unless the active account
   assert.match(activeWarning, /当前有未保存的模型修改，移除当前账号会放弃这些修改/)
   assert.doesNotMatch(accountRemoveConfirmMessage({ id: 'acct-a', label: '账号A' }, 'acct-a', false), /未保存的模型修改/)
   assert.doesNotMatch(accountRemoveConfirmMessage({ id: 'acct-b', label: '账号B' }, 'acct-a', true), /未保存的模型修改/)
+
+  const modelsOld = [{ id: 'm1', enabled: true }]
+  const modelsNew = [{ id: 'm2', enabled: true }]
+  const accountA = { account: { id: 'acct-a' }, modelRevision: 3, models: modelsOld }
+  const accountASame = { account: { id: 'acct-a', label: '改名' }, modelRevision: 3, models: modelsOld }
+  const accountAUpdated = { account: { id: 'acct-a' }, modelRevision: 4, models: modelsNew }
+  const clean = { models: modelsOld }
+  const dirty = { models: [{ id: 'm1', enabled: false }] }
+  assert.equal(shouldResetModelDraft(accountA, accountASame, clean), true, 'same account with a clean draft must follow external model updates')
+  assert.equal(shouldResetModelDraft(accountA, accountASame, dirty), false, 'same account with a dirty draft must keep the draft')
+  assert.equal(shouldResetModelDraft(a, b, clean), true, 'changing accounts must reset the draft')
+  assert.equal(shouldResetModelDraft(accountA, accountAUpdated, clean), true, 'same account clean draft follows changed models')
+  assert.equal(shouldResetModelDraft(accountA, accountAUpdated, dirty), false, 'same account dirty draft survives changed models')
+  assert.equal(shouldResetModelDraft(accountA, accountASame, null), true, 'missing draft must be reset')
 })

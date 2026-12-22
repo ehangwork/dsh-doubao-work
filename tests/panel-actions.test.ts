@@ -235,3 +235,75 @@ test('panel persists the auto check-in toggle and rejects non-boolean values', a
   assert.equal(new DockStore(f.directory).snapshot('autoCheckin').autoCheckin, false)
   assert.equal(f.checkinCalls(), 0)
 })
+
+test('panel check-in routes can target one saved account without switching the active account', async t => {
+  let statusUser = ''
+  const f = await fixture(t, {
+    checkin: async () => ({ status: 'success', reward: 12 }),
+    setup: (store, id) => {
+      store.saveSession({ ...session, cookie: 'sessionid=panel-actions-second-secret' }, { userId: 'panel-actions-user-2', nickname: '第二账号' }, '第二账号', 'manual')
+      store.mutate(state => { state.activeAccountId = id })
+    },
+    status: async input => {
+      statusUser = input.expectedUserId ?? ''
+      return { status: 'pending', message: '官方活动显示今日尚未签到。' }
+    },
+  })
+  const accounts = f.store.snapshot('accounts').accounts
+  const second = accounts.find(account => account.id !== f.id)
+  assert.ok(second)
+  assert.equal(f.store.snapshot('activeAccountId').activeAccountId, f.id)
+
+  const checked = await json(await post(f.base + '/checkin/status', { id: second.id }))
+  assert.equal(checked.ok, true)
+  assert.equal(checked.accountId, second.id)
+  assert.equal(checked.checkinCheck.status, 'pending')
+  assert.equal(statusUser, 'panel-actions-user-2')
+  assert.equal(checked.state.checkinCheck, null, 'the active account status is untouched')
+  assert.equal(checked.state.accounts.find((row: { id: string }) => row.id === second.id).checkinCheck.status, 'pending')
+  assert.equal(f.checkinCalls(), 0)
+
+  const claimed = await json(await post(f.base + '/checkin', { id: second.id }))
+  assert.equal(claimed.ok, true)
+  assert.equal(claimed.accountId, second.id)
+  assert.equal(claimed.checkin.status, 'success')
+  assert.equal(f.checkinCalls(), 1)
+  assert.equal(claimed.state.checkin, null, 'checking in a second account does not claim for the active account')
+  assert.equal(claimed.state.accounts.find((row: { id: string }) => row.id === second.id).checkin.status, 'success')
+  assert.equal(f.store.snapshot('activeAccountId').activeAccountId, f.id)
+  assert.doesNotMatch(JSON.stringify(claimed), /sessionid|cookie|userAgent/i)
+
+  const missing = await json(await post(f.base + '/checkin', { id: 'missing-account' }))
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'INVALID_INPUT')
+  const invalid = await json(await post(f.base + '/checkin/status', { id: 7 }))
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'INVALID_INPUT')
+  assert.equal(f.checkinCalls(), 1)
+  assert.equal(f.statusCalls(), 1)
+})
+
+test('panel runs a manual check-in batch across saved accounts and returns a safe summary', async t => {
+  const f = await fixture(t, {
+    checkin: async () => ({ status: 'success', reward: 9 }),
+    setup: (store, id) => {
+      store.saveSession({ ...session, cookie: 'sessionid=panel-actions-second-secret' }, { userId: 'panel-actions-user-2', nickname: '第二账号' }, '第二账号', 'manual')
+      store.mutate(state => { state.activeAccountId = id })
+    },
+  })
+  assert.equal(f.store.snapshot('accounts').accounts.length, 2)
+  const response = await post(f.base + '/checkin/all')
+  const body = await json(response)
+  assert.equal(response.status, 200)
+  assert.equal(body.ok, true)
+  assert.equal(body.succeeded, 2)
+  assert.equal(body.failed, 0)
+  assert.equal(body.skipped, 0)
+  assert.equal(body.reviewCount, 0)
+  assert.equal(body.blockedCount, 0)
+  assert.equal(body.results.length, 2)
+  assert.equal(f.checkinCalls(), 2)
+  assert.equal(body.state.checkin.status, 'success')
+  assert.equal(body.state.accounts.every((row: { checkin?: { status: string } }) => row.checkin?.status === 'success'), true)
+  assert.doesNotMatch(JSON.stringify(body), /sessionid|cookie|userAgent/i)
+})

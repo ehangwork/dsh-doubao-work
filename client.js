@@ -332,6 +332,33 @@ window.__ModuleLoader__.load({
       }
       return { badge: '状态待核对', tone: 'idle', message: '尚未核对今日签到状态，可直接签到，或先只读核对官方活动。', canCheckin: true, inspect: true, primaryLabel: '立即签到', notice: '' }
     }
+    function accountCheckinView(account, state) {
+      const item = account && typeof account === 'object' ? account : {}
+      return checkinView({
+        ...(state || {}),
+        account: account ? { id: item.id } : null,
+        checkin: item.checkin || null,
+        checkinCheck: item.checkinCheck || null,
+        checkinPlan: item.checkinPlan || null,
+      })
+    }
+    function checkinAllSummary(data, accounts) {
+      const count = value => typeof value === 'number' && Number.isFinite(value) ? value : 0
+      const succeeded = count(data && data.succeeded), failed = count(data && data.failed), skipped = count(data && data.skipped)
+      const review = count(data && data.reviewCount), blocked = count(data && data.blockedCount)
+      const results = data && Array.isArray(data.results) ? data.results : []
+      let text = `全部签到完成：成功 ${succeeded} 个`
+      if (skipped) text += `，无活动 ${skipped} 个`
+      if (failed) {
+        const first = results.find(item => item && item.ok === false)
+        const account = first && Array.isArray(accounts) ? accounts.find(row => row && row.id === first.accountId) : null
+        const label = account && account.label ? account.label : (first && first.accountId) || '未知账号'
+        text += `，失败 ${failed} 个（${label}：${(first && (first.error || first.code)) || '签到失败'}）`
+      }
+      if (review) text += `，待核对 ${review} 个`
+      if (blocked) text += `，暂不可签到 ${blocked} 个`
+      return { tone: failed || review || blocked ? 'error' : 'ok', text }
+    }
     function selectedProviderOf(projection) {
       const selected = projection && (projection.next || projection.lastUsed)
       return selected && typeof selected.provider === 'string' ? selected.provider : ''
@@ -633,6 +660,15 @@ window.__ModuleLoader__.load({
     function accountRemoveConfirmMessage(account, activeId, unsavedModels) {
       const extra = unsavedModels && account.id === activeId ? ' 当前有未保存的模型修改，移除当前账号会放弃这些修改。' : ''
       return `确定移除账号「${account.label}」吗？该账号的本地登录态、模型偏好和缓存数据将被清除；其他账号不受影响。${extra}`
+    }
+    function shouldResetModelDraft(previous, next, draft) {
+      if (!draft || !Array.isArray(draft.models)) return true
+      if (!previous || !next) return true
+      const previousId = previous.account && previous.account.id ? previous.account.id : null
+      const nextId = next.account && next.account.id ? next.account.id : null
+      if (previousId !== nextId) return true
+      const previousModels = Array.isArray(previous.models) ? previous.models : []
+      return JSON.stringify(draft.models) === JSON.stringify(previousModels)
     }
 
     function ConfirmationDock(props) {
@@ -1004,8 +1040,9 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CheckinCard({ state, busy, error, onCheckin, onInspect, onToggleAuto }) {
+    function CheckinCard({ state, busy, error, onCheckin, onInspect, onCheckinAll, onToggleAuto }) {
       const view = checkinView(state)
+      const accounts = Array.isArray(state.accounts) ? state.accounts : []
       const unavailableAction = !state.account || !state.checkinEnabled || !view.canCheckin
       const autoDisabled = !state.account || !state.checkinEnabled || Boolean(busy)
       return h('section', { className: 'dw-card dw-checkin', 'aria-label': '每日签到' },
@@ -1025,6 +1062,11 @@ window.__ModuleLoader__.load({
               type: 'button', className: 'dw-btn', disabled: Boolean(busy), 'aria-busy': busy === 'status',
               title: '只读打开官方活动页核对今日签到，不提交领取', onClick: onInspect,
             }, busy === 'status' ? '核对中…' : '核对状态') : null,
+            accounts.length > 1 ? h('button', {
+              type: 'button', className: 'dw-btn', disabled: !state.checkinEnabled || Boolean(busy),
+              'aria-busy': busy === 'checkin-all', onClick: onCheckinAll,
+              title: `依次处理 ${accounts.length} 个已保存账号；已签到账号自动跳过，待核对或暂不可签到的账号不会重复提交`,
+            }, busy === 'checkin-all' ? '全部签到中…' : `全部签到（${accounts.length}）`) : null,
             h('button', {
               type: 'button', className: 'dw-btn primary', disabled: unavailableAction || Boolean(busy),
               'aria-busy': busy === 'checkin', onClick: onCheckin,
@@ -1059,17 +1101,49 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function AccountsCard({ state, onState, unsavedModels = false }) {
+    function AccountsCard({ state, onState, onLoginSuccess = null, unsavedModels = false }) {
       const [busy, setBusy] = useState('')
       const [notice, setNotice] = useState(null)
       const [editingId, setEditingId] = useState(null)
       const [labelDraft, setLabelDraft] = useState('')
+      const [login, setLogin] = useState(null)
+      const [loginLabelDraft, setLoginLabelDraft] = useState('')
+      const [loginBusy, setLoginBusy] = useState(false)
+      const loginActive = Boolean(login && (login.state === 'starting' || login.state === 'waiting'))
       const alive = useRef(true)
       const fileInputRef = useRef(null)
+      const loginActiveRef = useRef(false)
+      const onLoginSuccessRef = useRef(null)
+      onLoginSuccessRef.current = onLoginSuccess
       useEffect(() => {
         alive.current = true
         return () => { alive.current = false }
       }, [])
+      useEffect(() => {
+        let stopped = false
+        let timer = null
+        const check = async () => {
+          try {
+            const data = await request('/login/status')
+            if (stopped || !alive.current) return
+            const status = data && data.login ? data.login : data
+            const wasActive = loginActiveRef.current
+            const activeNow = Boolean(status && (status.state === 'starting' || status.state === 'waiting'))
+            loginActiveRef.current = activeNow
+            setLogin(status)
+            if (activeNow) {
+              timer = setTimeout(check, 1500)
+            } else if (wasActive && status && status.state === 'success') {
+              setLoginLabelDraft('')
+              if (typeof onLoginSuccessRef.current === 'function') onLoginSuccessRef.current()
+            }
+          } catch {
+            if (!stopped && loginActiveRef.current) timer = setTimeout(check, 3000)
+          }
+        }
+        void check()
+        return () => { stopped = true; if (timer) clearTimeout(timer) }
+      }, [loginActive])
       const accounts = Array.isArray(state.accounts) ? state.accounts : []
       const activeId = state.account ? state.account.id : null
       const switchSupported = Boolean(state.accountSwitchSupported)
@@ -1216,6 +1290,86 @@ window.__ModuleLoader__.load({
         fileInputRef.current.click()
       }
 
+      const startLogin = async () => {
+        if (busy || loginBusy || loginActive) return
+        if (unsavedModels && !askConfirm('当前有未保存的模型修改，添加账号并切换到新账号会放弃这些修改，继续吗？')) return
+        setLoginBusy(true)
+        setNotice(null)
+        try {
+          const label = loginLabelDraft.trim()
+          const data = await request('/login/start', label ? { label } : {})
+          if (!alive.current) return
+          const status = data && data.login ? data.login : data
+          loginActiveRef.current = Boolean(status && (status.state === 'starting' || status.state === 'waiting'))
+          setLogin(status)
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setLoginBusy(false)
+        }
+      }
+
+      const cancelLogin = async () => {
+        if (busy || loginBusy || !loginActive) return
+        setLoginBusy(true)
+        setNotice(null)
+        try {
+          const data = await request('/login/cancel', {})
+          if (!alive.current) return
+          const status = data && data.login ? data.login : data
+          loginActiveRef.current = Boolean(status && (status.state === 'starting' || status.state === 'waiting'))
+          setLogin(status)
+        } catch (error) {
+          if (alive.current) fail(error)
+        } finally {
+          if (alive.current) setLoginBusy(false)
+        }
+      }
+
+      const runAccountCheckin = async (account, kind) => {
+        if (busy || !state.checkinEnabled) return
+        const label = account.label || '该账号'
+        setBusy(`${kind}:${account.id}`)
+        setNotice(null)
+        try {
+          const data = kind === 'status' ? await request('/checkin/status', { id: account.id }) : await request('/checkin', { id: account.id })
+          if (!alive.current) return
+          applyState(data)
+          if (kind === 'status') {
+            const observation = data.checkinCheck || null
+            if (observation && observation.status === 'error') {
+              setNotice({ tone: 'error', text: `「${label}」核对失败：${observation.message || '请稍后重试。'}` })
+            } else {
+              let text = `「${label}」今日签到状态已更新。`
+              if (data.confirmedPending) text = `「${label}」官方活动已确认今日尚未签到，可以签到或重试。`
+              else if (observation && observation.status === 'already') text = `「${label}」官方活动已确认今日已签到。`
+              else if (observation && observation.status === 'unavailable') text = `「${label}」当前暂无可领取的签到活动。`
+              setNotice({ tone: 'ok', text })
+            }
+          } else {
+            const status = data.checkin || null
+            let text = `「${label}」签到状态已更新。`
+            if (status && status.status === 'success') {
+              text = typeof status.reward === 'number' && Number.isFinite(status.reward)
+                ? `「${label}」签到成功，获得 ${formatCredits(status.reward)} 积分。`
+                : `「${label}」签到成功。`
+            } else if (status && status.status === 'already') text = `「${label}」今日已签到，无需重复领取。`
+            else if (status && status.status === 'unavailable') text = `「${label}」暂无可领取的签到活动。`
+            setNotice({ tone: 'ok', text })
+          }
+        } catch (error) {
+          if (!alive.current) return
+          const message = error && error.message ? error.message : (kind === 'status' ? '核对今日签到状态失败' : '签到失败')
+          setNotice({ tone: 'error', text: `「${label}」${message}` })
+          try {
+            const latest = await request('/state')
+            if (alive.current) onState(latest)
+          } catch { /* keep the last known snapshot */ }
+        } finally {
+          if (alive.current) setBusy('')
+        }
+      }
+
       const importBackup = async event => {
         const file = event.target.files && event.target.files[0]
         event.target.value = ''
@@ -1282,6 +1436,41 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dw-rows' },
           h('div', { className: 'dw-row' },
             h('div', { className: 'dw-row-main' },
+              h('div', { className: 'dw-row-title' }, '添加账号'),
+              h('div', { className: 'dw-row-desc' }, '通过独立浏览器登录豆包账号；成功后自动保存会话并设为当前账号。'),
+            ),
+          ),
+          h('div', { className: 'dw-account-rename' },
+            h('input', {
+              className: 'dw-input', type: 'text', maxLength: 80, value: loginLabelDraft,
+              placeholder: '账号名称（可选）', 'aria-label': '新账号名称',
+              disabled: Boolean(busy) || loginBusy || loginActive,
+              onChange: event => setLoginLabelDraft(event.target.value),
+              onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); void startLogin() } },
+            }),
+            loginActive
+              ? h('button', {
+                  type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy) || loginBusy, 'aria-busy': loginBusy,
+                  onClick: () => { void cancelLogin() },
+                }, '取消登录')
+              : h('button', {
+                  type: 'button', className: 'dw-btn dw-btn-sm primary', disabled: Boolean(busy) || loginBusy, 'aria-busy': loginBusy,
+                  onClick: () => { void startLogin() },
+                }, loginBusy ? '正在打开…' : '打开登录浏览器'),
+          ),
+          loginActive
+            ? h('div', { className: 'dw-hint', role: 'status' }, login.message || '请在打开的浏览器中完成豆包登录，登录成功后会自动保存账号。')
+            : login && login.state === 'error'
+              ? h('div', { className: 'dw-section-notice error', role: 'alert' }, login.message || '浏览器登录失败，请重试。')
+              : login && login.state === 'success'
+                ? h('div', { className: 'dw-section-notice ok', role: 'status' }, login.accountName ? `已添加账号「${login.accountName}」。` : (login.message || '豆包账号已登录并保存。'))
+                : login && login.state === 'cancelled' && login.message
+                  ? h('div', { className: 'dw-hint', role: 'status' }, login.message)
+                  : null,
+        ),
+        h('div', { className: 'dw-rows' },
+          h('div', { className: 'dw-row' },
+            h('div', { className: 'dw-row-main' },
               h('div', { className: 'dw-row-title' }, '自动选择账号'),
               h('div', { className: 'dw-row-desc' }, switchSupported
                 ? '当前账号额度不足或被限流时，自动切换到入池的备用账号。'
@@ -1315,12 +1504,14 @@ window.__ModuleLoader__.load({
               const isActive = account.id === activeId
               const requestText = accountRequestText(account.request)
               const editing = editingId === account.id
+              const checkin = state.checkinEnabled ? accountCheckinView(account, state) : null
               return h('div', { key: account.id, className: 'dw-account' + (isActive ? ' active' : '') },
                 h('div', { className: 'dw-account-main' },
                   h('div', { className: 'dw-account-name' },
                     account.label,
                     isActive ? h('span', { className: 'dw-tag on' }, '当前') : null,
                     !account.verified ? h('span', { className: 'dw-tag warn' }, '未验证身份') : null,
+                    checkin ? h('span', { className: 'dw-checkin-badge' + (checkin.tone === 'idle' ? '' : ` ${checkin.tone}`), title: checkin.message }, checkin.badge) : null,
                   ),
                   h('div', { className: 'dw-account-meta' },
                     [sourceLabel(account.source), account.capturedAt ? `同步于 ${formatTime(account.capturedAt)}` : '', requestText].filter(Boolean).join(' · '),
@@ -1356,6 +1547,17 @@ window.__ModuleLoader__.load({
                     'aria-busy': busy === `sync:${account.id}`,
                     onClick: () => { void activate(account, true) },
                   }, busy === `sync:${account.id}` ? '同步中…' : '同步到豆包') : null,
+                  checkin ? h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy) || !checkin.canCheckin,
+                    'aria-busy': busy === `checkin:${account.id}`, title: checkin.message,
+                    onClick: () => { void runAccountCheckin(account, 'checkin') },
+                  }, busy === `checkin:${account.id}` ? '签到中…' : checkin.primaryLabel) : null,
+                  checkin ? h('button', {
+                    type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy),
+                    'aria-busy': busy === `status:${account.id}`,
+                    title: '只读打开官方活动页核对今日签到，不提交领取',
+                    onClick: () => { void runAccountCheckin(account, 'status') },
+                  }, busy === `status:${account.id}` ? '核对中…' : '核对') : null,
                   !editing ? h('button', {
                     type: 'button', className: 'dw-btn dw-btn-sm', disabled: Boolean(busy),
                     onClick: () => beginRename(account),
@@ -1411,7 +1613,10 @@ window.__ModuleLoader__.load({
       const activeAccountId = state && state.account ? state.account.id : null
       const activeAccountRef = useRef(null)
       const stateRef = useRef(null)
+      const modelDraftRef = useRef(null)
+      const loginRefreshTimer = useRef(null)
       stateRef.current = state
+      modelDraftRef.current = modelDraft
 
       useEffect(() => {
         activeAccountRef.current = activeAccountId
@@ -1478,24 +1683,41 @@ window.__ModuleLoader__.load({
       const refreshSnapshot = useCallback(async () => {
         try {
           const latest = await request('/state')
-          if (!alive.current) return
-          setState(prev => {
-            if (!prev) return latest
-            const previousTime = prev.quota ? Date.parse(prev.quota.updatedAt) : NaN
+          if (!alive.current) return null
+          const previous = stateRef.current
+          let nextState = latest
+          if (previous) {
+            const previousTime = previous.quota ? Date.parse(previous.quota.updatedAt) : NaN
             const latestTime = latest.quota ? Date.parse(latest.quota.updatedAt) : NaN
-            if (prev.account && latest.account && prev.account.id === latest.account.id
+            if (previous.account && latest.account && previous.account.id === latest.account.id
               && Number.isFinite(previousTime) && (!Number.isFinite(latestTime) || previousTime > latestTime)) {
-              return { ...latest, quota: prev.quota }
+              nextState = { ...latest, quota: previous.quota }
             }
-            return latest
-          })
-        } catch { /* keep the last known snapshot */ }
+          }
+          stateRef.current = nextState
+          activeAccountRef.current = nextState.account ? nextState.account.id : null
+          setState(nextState)
+          const previousId = previous && previous.account ? previous.account.id : null
+          const nextId = nextState.account ? nextState.account.id : null
+          const modelsChanged = JSON.stringify(previous && Array.isArray(previous.models) ? previous.models : []) !== JSON.stringify(Array.isArray(nextState.models) ? nextState.models : [])
+          if (shouldResetModelDraft(previous, nextState, modelDraftRef.current) && (previousId !== nextId || modelsChanged)) {
+            setModelDraft(modelDraftFrom(nextState))
+            setModelEditingId(null)
+            setModelNotice(null)
+            setModelConflict(false)
+            setLastModelTest(null)
+          }
+          return nextState
+        } catch { return null /* keep the last known snapshot */ }
       }, [])
 
       useEffect(() => {
         alive.current = true
         load()
-        return () => { alive.current = false }
+        return () => {
+          alive.current = false
+          if (loginRefreshTimer.current) clearTimeout(loginRefreshTimer.current)
+        }
       }, [load])
 
       useEffect(() => {
@@ -1640,6 +1862,30 @@ window.__ModuleLoader__.load({
         } catch (error) {
           if (!alive.current) return
           setCheckinError(error && error.message ? error.message : '核对今日签到状态失败')
+        } finally {
+          if (alive.current) setCheckinAction(null)
+        }
+      }
+
+      const checkinAllNow = async () => {
+        if (checkinAction) return
+        setCheckinAction('checkin-all')
+        setCheckinError('')
+        setNotice(null)
+        try {
+          const data = await request('/checkin/all', {})
+          if (!alive.current) return
+          if (data && data.state) applyAccountState(data.state)
+          const accounts = data && data.state && Array.isArray(data.state.accounts) ? data.state.accounts : (state && Array.isArray(state.accounts) ? state.accounts : [])
+          setNotice(checkinAllSummary(data, accounts))
+        } catch (error) {
+          if (!alive.current) return
+          const message = error && error.message ? error.message : '全部签到失败'
+          try {
+            const latest = await request('/state')
+            if (alive.current && latest) applyAccountState(latest)
+          } catch { /* keep the last known snapshot */ }
+          if (alive.current) setCheckinError(message)
         } finally {
           if (alive.current) setCheckinAction(null)
         }
@@ -1876,22 +2122,38 @@ window.__ModuleLoader__.load({
 
       const applyAccountState = next => {
         if (!next || typeof next !== 'object') return
-        const accountChanged = accountContextChanged(stateRef.current, next)
+        const previous = stateRef.current
+        const accountChanged = accountContextChanged(previous, next)
+        const resetModelDraft = shouldResetModelDraft(previous, next, modelDraftRef.current)
         stateRef.current = next
         activeAccountRef.current = next.account ? next.account.id : null
         setState(next)
-        if (accountChanged) {
+        if (resetModelDraft) {
           setModelDraft(modelDraftFrom(next))
           setModelEditingId(null)
           setModelNotice(null)
           setModelConflict(false)
           setLastModelTest(null)
+        }
+        if (accountChanged) {
           setQuotaError('')
           setCheckinError('')
           setCheckinAction(null)
           setNotice(null)
         }
       }
+
+      const handleLoginSuccess = useCallback(() => {
+        const sync = () => {
+          void refreshSnapshot().then(latest => {
+            if (!alive.current || !latest) return
+            if (latest.account) void refreshQuota(false)
+          })
+        }
+        sync()
+        if (loginRefreshTimer.current) clearTimeout(loginRefreshTimer.current)
+        loginRefreshTimer.current = setTimeout(sync, 2500)
+      }, [refreshSnapshot, refreshQuota])
 
       if (!state || !draft || !modelDraft || !timeoutDraft) {
         return h('div', { className: 'dw' },
@@ -1940,6 +2202,7 @@ window.__ModuleLoader__.load({
           state, busy: checkinAction, error: checkinError,
           onCheckin: () => { void checkinNow() },
           onInspect: () => { void inspectCheckin() },
+          onCheckinAll: () => { void checkinAllNow() },
           onToggleAuto: enabled => { void toggleAutoCheckin(enabled) },
         }),
         h('div', { className: 'dw-stats' },
@@ -1948,7 +2211,7 @@ window.__ModuleLoader__.load({
           h(StatCard, { label: '工作模型', value: modelCard.value, sub: modelCard.sub }),
           h(StatCard, { label: '最近同步', value: syncCard.value, sub: syncCard.sub }),
         ),
-        h(AccountsCard, { state, onState: applyAccountState, unsavedModels: modelsDirty }),
+        h(AccountsCard, { state, onState: applyAccountState, onLoginSuccess: handleLoginSuccess, unsavedModels: modelsDirty }),
         h('section', { className: 'dw-card' },
           h('div', { className: 'dw-card-head' },
             h('div', { className: 'dw-card-title' }, '连接与设置'),
@@ -2136,11 +2399,12 @@ window.__ModuleLoader__.load({
 
     return { name: 'dsh-doubao-work-client', inject: ['slots'], apply, __test: {
       SettingsPage, AccountsCard, request, createRequestError, loginStateText, formatTime, formatCredits, quotaWindowView, checkinView,
+      accountCheckinView, checkinAllSummary,
       selectedProviderOf, composerCreditsSnapshot, confirmationView, confirmationQueue, ConfirmationDock, transportLabel, transportDesc,
       cloneModels, modelDraftFrom, modelForSave, moveModel, modelSourceText, modelTestCapabilities, defaultModelTestCapability,
       modelTestResultText, timeoutDraftFrom, timeoutDraftDirty, timeoutChangesFromDraft, validateTimeoutDraft,
       bridgeStatusLabel, storageLabel, diagnosticLoginText, diagnosticsRows, askConfirm, backupFilename, accountRequestText, backupFileText,
-      accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage, MODEL_TAGS: null, CSS, ROUTE,
+      accountContextChanged, accountSwitchWarning, accountRemoveConfirmMessage, shouldResetModelDraft, MODEL_TAGS: null, CSS, ROUTE,
     } }
   },
 })

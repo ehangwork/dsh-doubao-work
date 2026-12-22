@@ -1,7 +1,7 @@
 import { HttpError, publicError } from './service.js';
 import { ACCOUNT_IMPORT_MAX_BYTES } from './validation.js';
 export const PANEL_PREFIX = '/plugins/dsh-doubao-work';
-export const PANEL_ROUTES = ['/state', '/settings', '/refresh', '/quota', '/quota/refresh', '/checkin', '/checkin/status', '/checkin/settings', '/confirmation', '/confirmation/answer', '/models/save', '/models/discover', '/models/test', '/work-timeouts', '/activities/clear', '/diagnostics', '/accounts/activate', '/accounts/save', '/accounts/remove', '/accounts/auto-switch', '/accounts/export', '/accounts/import-file'];
+export const PANEL_ROUTES = ['/state', '/settings', '/refresh', '/quota', '/quota/refresh', '/checkin', '/checkin/status', '/checkin/all', '/checkin/settings', '/confirmation', '/confirmation/answer', '/models/save', '/models/discover', '/models/test', '/work-timeouts', '/activities/clear', '/diagnostics', '/accounts/activate', '/accounts/save', '/accounts/remove', '/accounts/auto-switch', '/accounts/export', '/accounts/import-file', '/login/status', '/login/start', '/login/cancel'];
 const MAX_BODY = 32 * 1024;
 const ACCOUNT_IMPORT_BODY_LIMIT = ACCOUNT_IMPORT_MAX_BYTES + 64 * 1024;
 function isLoopbackHost(host) {
@@ -60,6 +60,34 @@ async function readJson(req, maxBytes = MAX_BODY) {
         throw new HttpError(400, 'JSON 格式无效。', 'INVALID_JSON');
     }
 }
+function optionalAccountId(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+        return undefined;
+    const id = input.id;
+    if (id === undefined)
+        return undefined;
+    if (typeof id !== 'string' || !id.trim() || id.trim().length > 160)
+        throw new HttpError(400, '账号 ID 无效。', 'INVALID_INPUT');
+    return id.trim();
+}
+function safeCheckinAllResult(outcome) {
+    const count = (value) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
+    const results = Array.isArray(outcome.results) ? outcome.results.map(item => {
+        const row = item && typeof item === 'object' ? item : {};
+        const checkin = row.checkin && typeof row.checkin === 'object' ? row.checkin : undefined;
+        return row.ok
+            ? { accountId: row.accountId, ok: true, status: checkin?.status, reward: checkin?.reward, message: checkin?.message }
+            : { accountId: row.accountId, ok: false, error: row.error, code: row.code };
+    }) : [];
+    return {
+        succeeded: count(outcome.succeeded),
+        failed: count(outcome.failed),
+        skipped: count(outcome.skipped),
+        reviewCount: count(outcome.reviewCount),
+        blockedCount: count(outcome.blockedCount),
+        results,
+    };
+}
 export function handlePanelHttp(service, req, res, ownerSignal, confirmations) {
     return (async () => {
         const controller = new AbortController();
@@ -85,6 +113,8 @@ export function handlePanelHttp(service, req, res, ownerSignal, confirmations) {
                 result = await service.dispatch('GET', '/quota', undefined, { signal });
             else if (method === 'GET' && path === '/diagnostics')
                 result = service.diagnostics();
+            else if (method === 'GET' && path === '/login/status')
+                result = await service.dispatch('GET', '/login/status', undefined, { signal });
             else if (method === 'GET' && path === '/confirmation') {
                 result = { ok: true, pending: confirmations?.list(requestUrl.searchParams.get('sessionId') ?? undefined) ?? [] };
             }
@@ -111,16 +141,19 @@ export function handlePanelHttp(service, req, res, ownerSignal, confirmations) {
                 result = await service.dispatch('POST', '/quota/refresh', {}, { signal });
             }
             else if (method === 'POST' && path === '/checkin') {
-                await readJson(req);
-                // The slim panel is single-account; never accept an account id from the page.
-                const outcome = await service.dispatch('POST', '/checkin', {}, { signal });
-                result = { ok: true, state: service.panelSnapshot(), checkin: outcome.checkin };
+                const targetId = optionalAccountId(await readJson(req));
+                const outcome = await service.dispatch('POST', '/checkin', targetId ? { id: targetId } : {}, { signal });
+                result = { ok: true, state: service.panelSnapshot(), checkin: outcome.checkin, accountId: targetId ?? service.getAccount()?.id ?? null };
             }
             else if (method === 'POST' && path === '/checkin/status') {
+                const targetId = optionalAccountId(await readJson(req)) ?? service.getAccount()?.id;
+                const status = await service.dispatch('POST', '/checkin/status', targetId ? { id: targetId } : {}, { signal });
+                result = { ok: true, state: service.panelSnapshot(), confirmedPending: status.confirmedPending === true, accountId: targetId ?? null, checkinCheck: status.checkinCheck ?? null };
+            }
+            else if (method === 'POST' && path === '/checkin/all') {
                 await readJson(req);
-                const account = service.getAccount();
-                const status = await service.dispatch('POST', '/checkin/status', account ? { id: account.id } : {}, { signal });
-                result = { ok: true, state: service.panelSnapshot(), confirmedPending: status.confirmedPending === true };
+                const outcome = await service.dispatch('POST', '/checkin/all', {}, { signal });
+                result = { ok: true, state: service.panelSnapshot(), ...safeCheckinAllResult(outcome) };
             }
             else if (method === 'POST' && path === '/checkin/settings') {
                 await service.dispatch('POST', '/checkin/settings', await readJson(req), { signal });
@@ -170,6 +203,15 @@ export function handlePanelHttp(service, req, res, ownerSignal, confirmations) {
             else if (method === 'POST' && path === '/accounts/import-file') {
                 const imported = await service.dispatch('POST', '/accounts/import-file', await readJson(req, ACCOUNT_IMPORT_BODY_LIMIT), { signal });
                 result = { ok: true, added: imported.added, updated: imported.updated, failed: imported.failed, results: imported.results, state: service.panelSnapshot() };
+            }
+            else if (method === 'POST' && path === '/login/start') {
+                const started = await service.dispatch('POST', '/login/start', await readJson(req), { signal });
+                result = { ...started, ok: true, state: service.panelSnapshot() };
+            }
+            else if (method === 'POST' && path === '/login/cancel') {
+                await readJson(req);
+                const cancelled = await service.dispatch('POST', '/login/cancel', {}, { signal });
+                result = { ...cancelled, ok: true, state: service.panelSnapshot() };
             }
             else
                 throw new HttpError(405, '请求方法或路径不受支持。', 'METHOD_NOT_ALLOWED');
