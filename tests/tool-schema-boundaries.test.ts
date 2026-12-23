@@ -72,12 +72,23 @@ test.each(['null', '[]', '"bad json"', '{"size":1e400}'])('invalid arguments %s 
   }
 })
 
-test('an unclosed fence never emits calls, but complete JSON still identifies the intended tools', () => {
+test('a complete call without a closing fence is accepted, while incomplete or undeclared calls still fail', () => {
+  const complete = JSON.stringify({ name: NATIVE_IMAGE_TOOL, arguments: { prompt: '天空' } })
+  const accepted = parseToolCalls('```doubao-tool\n' + complete, [nativeImageTool()])
+  assert.deepEqual(accepted.calls.map(call => call.name), [NATIVE_IMAGE_TOOL])
+  assert.equal(accepted.rejectedCalls, false)
+  assert.doesNotMatch(accepted.text, /doubao-tool|"prompt"/)
+
   const raw = JSON.stringify([{ name: NATIVE_IMAGE_TOOL, arguments: { prompt: '天空' } }, { name: 'other', arguments: [] }])
   const result = parseToolCalls('```doubao-tool\n' + raw, [nativeImageTool()])
   assert.deepEqual(result.calls, [])
   assert.deepEqual(result.rejectedToolNames, [NATIVE_IMAGE_TOOL])
   assert.deepEqual(result.rejectedReasons, ['unclosed-fence', 'unknown-tool'])
+
+  const truncated = parseToolCalls('```doubao-tool\n{"name":"image_gen","arguments":{"prompt":', [nativeImageTool()])
+  assert.deepEqual(truncated.calls, [])
+  assert.equal(truncated.rejectedCalls, true)
+  assert.deepEqual(truncated.rejectedReasons, ['unclosed-fence'])
 })
 
 test('both channels preserve repeated native image calls for the image router to reject', () => {

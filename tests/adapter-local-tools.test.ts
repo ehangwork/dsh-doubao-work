@@ -101,7 +101,7 @@ test.each([
   assert.deepEqual(paths, scenario.name === 'invalid declared arguments' ? [PATHS.chat, PATHS.chat] : [PATHS.chat])
 })
 
-test.each(['```doubao-tool', '```doubao-tool\n{"name":"read_file","arguments":{"path":"unfinished.ts"}}'])('a terminal reply with an unfinished tool fence fails without exposing the call: %s', async fence => {
+test.each(['```doubao-tool', '```doubao-tool\n{"name":"read_file","arguments":{"path":"unfinished.ts"'])('a terminal reply with an unfinished tool fence fails without exposing the call: %s', async fence => {
   const instance = new DoubaoClient({ session, requestForTests: async () => new Response(metadata(1) + text(`我先读取文件。\n${fence}`, 'unfinished-tool') + end) })
   const adapter = createDoubaoAdapter({ getAccount: () => account, getModels: () => [model], createClient: () => instance })
   const chunks = await collect(adapter.stream(base))

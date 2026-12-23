@@ -139,7 +139,7 @@ test.each(['error', 'cancelled', 'eof'] as const)('failed complete tool fences k
 })
 
 test.each(['done', 'error', 'cancelled', 'eof'] as const)('unfinished tool fences keep preceding prose without exposing or dispatching calls (%s)', async ending => {
-  const chunks = await output('工具之前。\n```doubao-tool\n' + callJson, ending)
+  const chunks = await output('工具之前。\n```doubao-tool\n{"name":"read_file","arguments":{"path":', ending)
   const text = visibleText(chunks)
   assert.match(text, /工具之前。/)
   assert.doesNotMatch(text, /doubao-tool|"name"|"arguments"|README\.md/)
@@ -203,6 +203,27 @@ test.each([false, true])('malformed alternate tool markup stays hidden, gets one
   assert.equal(terminal(chunks).kind, 'error')
   assert.equal(terminal(chunks).failure?.code, 'INVALID_TOOL_CALL')
   assert.match(terminal(chunks).failure?.message ?? '', /JSON 无效/)
+})
+
+test.each([false, true])('a complete tool call without a closing fence still reaches the declared tool (fragmented: %s)', async fragmented => {
+  const text = '继续读取文件。\n\n```doubao-tool\n' + callJson
+  let requests = 0
+  const adapter = fixture(() => {
+    requests++
+    return (async function* () {
+      for (const part of fragmented ? Array.from(text) : [text]) yield { text: part }
+      yield { done: true }
+    })()
+  })
+  const chunks = await collect(adapter.stream({ model: model.id, tools }))
+  const visible = visibleText(chunks)
+  assert.match(visible, /继续读取文件。/)
+  assert.doesNotMatch(visible, /doubao-tool|"arguments"/)
+  const call = chunks.find(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+  assert.ok(call?.type === 'block-end' && call.block.type === 'tool-call' && call.block.name === 'read_file' && call.block.arguments === '{"path":"README.md"}')
+  assertClosedOnce(chunks)
+  assert.equal(requests, 1)
+  assert.deepEqual(terminal(chunks), { kind: 'tool-calls' })
 })
 
 const fragmentCases = [

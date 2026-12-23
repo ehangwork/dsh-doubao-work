@@ -66,11 +66,19 @@ test('indented prose after a valid call keeps its Markdown code indentation', ()
 })
 
 test('an unfinished explicit call is hidden while preceding prose is preserved', () => {
-  const parsed = parse(`上段。  \n\n\`\`\`doubao-tool\n${call}`)
+  const parsed = parse('上段。  \n\n```doubao-tool\n{"name":"read_file","arguments":{"path":')
   assert.equal(parsed.text, '上段。  \n\n\n\n工具调用内容不完整，未交给 Harness 执行。')
   assert.deepEqual(parsed.calls, [])
   assert.equal(parsed.rejectedCalls, true)
   assert.ok(!parsed.text.includes('"arguments"'))
+})
+
+test('a complete call without a closing fence is accepted and its markup is removed', () => {
+  const parsed = parse(`上段。  \n\n\`\`\`doubao-tool\n${call}`)
+  assert.equal(parsed.text, '上段。  \n\n')
+  assert.equal(parsed.calls.length, 1)
+  assert.equal(parsed.calls[0].name, 'read_file')
+  assert.equal(parsed.rejectedCalls, false)
 })
 
 test('the closing fence accepts CRLF without consuming surrounding prose whitespace', () => {

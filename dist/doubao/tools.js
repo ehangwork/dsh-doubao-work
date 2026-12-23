@@ -417,9 +417,7 @@ function parseCallJsonList(raw, declaredTools, patterns, closed = true) {
     const calls = [];
     const reasons = new Set();
     const rejectedToolNames = new Set();
-    if (!closed)
-        reasons.add('unclosed-fence');
-    else if (!items.length)
+    if (!items.length)
         reasons.add('malformed-call');
     for (const item of items) {
         if (!isJsonObject(item)) {
@@ -439,10 +437,6 @@ function parseCallJsonList(raw, declaredTools, patterns, closed = true) {
         }
         // Keep only declared names, never untrusted names or argument values.
         const reject = (reason) => { reasons.add(reason); rejectedToolNames.add(name); };
-        if (!closed) {
-            reject('unclosed-fence');
-            continue;
-        }
         // Missing text arguments default to an empty object. Explicit null
         // cannot fall through to an alias; native calls use a JSON string.
         const field = ['arguments', 'params', 'input'].find(key => Object.hasOwn(record, key));
@@ -482,6 +476,17 @@ function parseCallJsonList(raw, declaredTools, patterns, closed = true) {
             continue;
         }
         calls.push({ name, arguments: serialized });
+    }
+    if (!closed) {
+        // A missing closing fence at EOF is harmless when the JSON body is already
+        // complete and every call passes the same declared-tool/schema checks. A
+        // truncated body still fails JSON parsing and is never executed.
+        if (reasons.size > 0 || calls.length === 0) {
+            for (const call of calls)
+                rejectedToolNames.add(call.name);
+            return { calls: [], rejected: true, reasons: ['unclosed-fence', ...reasons], rejectedToolNames: [...rejectedToolNames] };
+        }
+        return { calls, rejected: false, reasons: [], rejectedToolNames: [] };
     }
     return { calls, rejected: reasons.size > 0, reasons: [...reasons], rejectedToolNames: [...rejectedToolNames] };
 }
