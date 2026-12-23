@@ -110,7 +110,9 @@ export function validateModels(value) {
                 throw new InputError('推理档位过多');
             result.reasoningLevels = Array.from(item.reasoningLevels, raw => { const level = object(raw); return { id: text(level.id, '推理档位ID', 20), name: text(level.name, '推理档位名称', 40), level: integer(level.level, '推理档位', 0, 100) }; });
         }
-        if (item.defaultReasoningEffort !== undefined) {
+        // Older panel snapshots serialized an absent preference as null. Treat it
+        // as unset, while still rejecting empty/invalid strings and unknown IDs.
+        if (item.defaultReasoningEffort !== undefined && item.defaultReasoningEffort !== null) {
             const effort = text(item.defaultReasoningEffort, '默认推理强度', 20);
             if (!result.reasoningLevels?.some(level => level.id === effort))
                 throw new InputError('默认推理强度必须使用该模型目录提供的档位');

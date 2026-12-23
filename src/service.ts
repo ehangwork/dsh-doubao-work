@@ -318,7 +318,7 @@ export class DockService {
       autoCheckin:state.autoCheckin,
       checkinToday:checkinDate(),
       checkinTimezone:CHECKIN_TIMEZONE,
-      models:models.map(model=>({id:model.id,name:model.name,modelItemKey:model.modelItemKey,source:model.source,enabled:model.enabled,images:model.images,tools:model.tools,reasoning:model.reasoning,thinking:model.thinking,mode:model.mode,subscriptionRequired:Boolean(model.subscriptionRequired),contextWindow:model.contextWindow,maxTokens:model.maxTokens,reasoningLevels:model.reasoningLevels??null,defaultReasoningEffort:model.defaultReasoningEffort??null,badge:model.badge??null,multiplier:model.multiplier??null})),
+      models:models.map(model=>({id:model.id,name:model.name,modelItemKey:model.modelItemKey,source:model.source,enabled:model.enabled,images:model.images,tools:model.tools,reasoning:model.reasoning,thinking:model.thinking,mode:model.mode,subscriptionRequired:Boolean(model.subscriptionRequired),contextWindow:model.contextWindow,maxTokens:model.maxTokens,reasoningLevels:model.reasoningLevels??null,...(model.defaultReasoningEffort!==undefined?{defaultReasoningEffort:model.defaultReasoningEffort}:{}),badge:model.badge??null,multiplier:model.multiplier??null})),
       activities:state.activities.slice(-12).reverse(),
       configDir:this.store.directory,
     }

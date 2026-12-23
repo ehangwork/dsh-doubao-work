@@ -143,6 +143,16 @@ test('saved reasoning defaults persist and must match a known client effort',t=>
  assert.throws(()=>validateModels([{...model,defaultReasoningEffort:'8'}]),/模型目录提供的档位/)
 })
 
+test('an unset reasoning default may arrive as null from an older panel draft but empty strings still fail',t=>{
+ const reasoningLevels=[{id:'auto',name:'自动',level:1},{id:'8',name:'深度',level:8}]
+ const unset=validateModels([{...model,reasoningLevels}])[0]
+ assert.equal(Object.hasOwn(unset,'defaultReasoningEffort'),false)
+ const cleared=validateModels([{...model,reasoningLevels,defaultReasoningEffort:null}])[0]
+ assert.equal(Object.hasOwn(cleared,'defaultReasoningEffort'),false)
+ assert.throws(()=>validateModels([{...model,reasoningLevels,defaultReasoningEffort:''}]),/默认推理强度不能为空/)
+ assert.throws(()=>validateModels([{...model,reasoningLevels,defaultReasoningEffort:'bad'}]),/模型目录提供的档位/)
+})
+
 test('legacy version-2 states load with automatic check-in disabled and no check-in history',t=>{
  const dir=scratch(t),store=new DockStore(dir)
  const account=store.saveSession(session,{userId:'legacy-checkin'},'旧配置','browser')

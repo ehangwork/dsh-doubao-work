@@ -17,8 +17,10 @@ const work: ModelConfig = {
   multiplier: '0.50x', badge: '推荐', reasoningLevels: [{ id: 'auto', name: '自动', level: 1 }], defaultReasoningEffort: 'auto',
 }
 const extra: ModelConfig = {
-  ...work, id: 'panel-extra', name: 'Panel extra', modelItemKey: '102', source: 'remote', reasoning: false,
-  reasoningLevels: undefined, defaultReasoningEffort: undefined,
+  ...work, id: 'panel-extra', name: 'Panel extra', modelItemKey: '102', source: 'remote', enabled: false,
+  reasoning: true, thinking: 'enabled',
+  reasoningLevels: [{ id: 'auto', name: '自动', level: 1 }, { id: '8', name: '深度', level: 8 }],
+  defaultReasoningEffort: undefined,
 }
 
 async function fixture(t: TestContext) {
@@ -121,6 +123,39 @@ test('panel model save preserves metadata, returns a new revision and rejects st
   assert.equal(discovered.state.models.some((model: { id: string }) => model.id === 'panel-extra'), true)
   assert.ok(discovered.state.summary.modelCount >= 2)
   assert.doesNotMatch(JSON.stringify(discovered), /panel-maintenance-secret|Offline Browser|sessionid=/)
+})
+
+test('a newly discovered model without a saved default reasoning effort can be enabled and saved', async t => {
+  const { base } = await fixture(t)
+  const discoveryResponse = await post(base + '/models/discover', {})
+  const discovered = await json(discoveryResponse)
+  assert.equal(discoveryResponse.status, 200)
+  const fromSnapshot = discovered.state.models.find((model: { id: string }) => model.id === 'panel-extra')
+  assert.ok(fromSnapshot)
+  assert.equal(Object.hasOwn(fromSnapshot, 'defaultReasoningEffort'), false)
+  assert.deepEqual(fromSnapshot.reasoningLevels.map((level: { id: string }) => level.id), ['auto', '8'])
+  const models = discovered.state.models.map((model: Record<string, unknown>) => model.id === 'panel-extra' ? { ...model, enabled: true } : model)
+  const saveResponse = await post(base + '/models/save', {
+    models, expectedRevision: discovered.state.modelRevision, expectedAccountId: discovered.state.account.id,
+  })
+  const saved = await json(saveResponse)
+  assert.equal(saveResponse.status, 200, JSON.stringify(saved))
+  assert.equal(saved.ok, true)
+  const savedExtra = saved.state.models.find((model: { id: string }) => model.id === 'panel-extra')
+  assert.equal(savedExtra.enabled, true)
+  assert.equal(Object.hasOwn(savedExtra, 'defaultReasoningEffort'), false)
+  assert.deepEqual(savedExtra.reasoningLevels.map((level: { id: string }) => level.id), ['auto', '8'])
+
+  // A draft captured from an older snapshot may still carry null for the unset preference.
+  const legacyModels = saved.state.models.map((model: Record<string, unknown>) => model.id === 'panel-extra' ? { ...model, defaultReasoningEffort: null } : model)
+  const legacyResponse = await post(base + '/models/save', {
+    models: legacyModels, expectedRevision: saved.modelRevision, expectedAccountId: discovered.state.account.id,
+  })
+  const legacySaved = await json(legacyResponse)
+  assert.equal(legacyResponse.status, 200, JSON.stringify(legacySaved))
+  const legacyExtra = legacySaved.state.models.find((model: { id: string }) => model.id === 'panel-extra')
+  assert.equal(legacyExtra.enabled, true)
+  assert.equal(Object.hasOwn(legacyExtra, 'defaultReasoningEffort'), false)
 })
 
 test('panel work timeouts save conditionally, reject stale conflicts and invalid ranges', async t => {

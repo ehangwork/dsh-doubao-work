@@ -61,7 +61,9 @@ export function validateModels(value: unknown): ModelConfig[] {
     if(typeof item.badge==='string'&&item.badge.trim())result.badge=text(item.badge,'模型角标',100)
     if(typeof item.multiplier==='string'&&item.multiplier.trim())result.multiplier=text(item.multiplier,'模型倍率',20)
     if(Array.isArray(item.reasoningLevels)){if(item.reasoningLevels.length>20)throw new InputError('推理档位过多');result.reasoningLevels=Array.from(item.reasoningLevels,raw=>{const level=object(raw);return{id:text(level.id,'推理档位ID',20),name:text(level.name,'推理档位名称',40),level:integer(level.level,'推理档位',0,100)}})}
-    if(item.defaultReasoningEffort!==undefined){const effort=text(item.defaultReasoningEffort,'默认推理强度',20);if(!result.reasoningLevels?.some(level=>level.id===effort))throw new InputError('默认推理强度必须使用该模型目录提供的档位');result.defaultReasoningEffort=effort}
+    // Older panel snapshots serialized an absent preference as null. Treat it
+    // as unset, while still rejecting empty/invalid strings and unknown IDs.
+    if(item.defaultReasoningEffort!==undefined&&item.defaultReasoningEffort!==null){const effort=text(item.defaultReasoningEffort,'默认推理强度',20);if(!result.reasoningLevels?.some(level=>level.id===effort))throw new InputError('默认推理强度必须使用该模型目录提供的档位');result.defaultReasoningEffort=effort}
     return result
   })
 }
