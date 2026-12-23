@@ -84,22 +84,11 @@ test('transport descriptions mention client startup and page readiness instead o
   assert.match(transportDesc('direct'), /不启动/)
 })
 
-test('request protection draft validation and diagnostic labels stay explicit', () => {
-  const { validateBurstDraft, burstDraftPayload, burstDraftDirty, requestDiagnosticText, REQUEST_BURST_FIELDS } = client.__test
-  assert.equal(REQUEST_BURST_FIELDS.length, 5)
-  const saved = { workWindowMs: 60000, workLimit: 10, compactionWindowMs: 180000, compactionLimit: 2, cooldownMs: 120000 }
-  assert.equal(validateBurstDraft(saved), '')
-  assert.equal(validateBurstDraft({ ...saved, workLimit: '12' }), '')
-  assert.match(validateBurstDraft({ ...saved, workLimit: '0' }), /正整数/)
-  assert.match(validateBurstDraft({ ...saved, cooldownMs: '1.5' }), /正整数/)
-  assert.match(validateBurstDraft({ ...saved, compactionLimit: '' }), /正整数/)
-  assert.match(validateBurstDraft({ ...saved, workWindowMs: '9007199254740993' }), /正整数/)
-  assert.match(validateBurstDraft(null), /无效/)
-  assert.deepEqual(burstDraftPayload({ ...saved, workLimit: '12' }), { ...saved, workLimit: 12 })
-  assert.equal(burstDraftDirty(saved, { ...saved, workLimit: '10' }), false)
-  assert.equal(burstDraftDirty({ ...saved, workLimit: '11' }, saved), true)
+test('request diagnostic labels stay explicit without the retired burst controls', () => {
+  const { requestDiagnosticText } = client.__test
+  assert.equal('REQUEST_BURST_FIELDS' in client.__test, false)
   assert.match(requestDiagnosticText({ at: Date.UTC(2026, 11, 22, 3, 0), kind: 'work', transport: 'bridge', gapMs: 1500, event: 'sent' }), /重请求.*桥接.*1\.50s.*已发送/)
-  assert.match(requestDiagnosticText({ at: Date.UTC(2026, 11, 22, 3, 0), kind: 'compaction', transport: 'direct', gapMs: null, event: 'cooldown', detail: '原因', retryAfterMs: 120000 }), /压缩.*直连.*间隔 —.*本地冷却.*原因.*120\.0s/)
+  assert.match(requestDiagnosticText({ at: Date.UTC(2026, 11, 22, 3, 0), kind: 'compaction', transport: 'direct', gapMs: null, event: 'cooldown', detail: '原因', retryAfterMs: 120000 }), /压缩.*直连.*间隔 —.*· 冷却 · 原因.*120\.0s/)
   assert.match(requestDiagnosticText({ at: Date.UTC(2026, 11, 22, 3, 0), kind: 'light', transport: 'fixture', gapMs: 500, event: 'risk', detail: 'RISK_CHALLENGE' }), /轻请求.*测试夹具.*500ms.*风控\/限流.*RISK_CHALLENGE/)
 })
 

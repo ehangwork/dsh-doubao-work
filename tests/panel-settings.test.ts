@@ -6,14 +6,13 @@ import { test, type TestContext } from 'vitest'
 import { DockService, type ServiceOptions } from '../src/service.js'
 import { DockStore } from '../src/store.js'
 import { runtimeSettingsFile } from '../src/runtime-settings.js'
-import { currentRequestBurstLimits, resetAccountScheduler, resetRequestBurstLimits } from '../src/doubao/request-scheduler.js'
+import { resetAccountScheduler } from '../src/doubao/request-scheduler.js'
 import { recordRequestDiagnostic, resetRequestDiagnostics } from '../src/doubao/request-diagnostics.js'
 import type { ModelConfig } from '../src/types.js'
 
 interface PanelSnapshot {
   settings: {
     transport: string; enableImages: boolean; autoRestartRunning: boolean; persisted: boolean
-    requestBurst: { workWindowMs: number; workLimit: number; compactionWindowMs: number; compactionLimit: number; cooldownMs: number }
   }
   summary: { imageCount: number; modelCount: number; enabledCount: number }
   connection: { transport: string; directActive: boolean }
@@ -70,7 +69,6 @@ test('saved panel settings survive a plugin reload and win over Config defaults'
   t.onTestFinished(async () => { await reloaded.dispose(); rmSync(directory, { recursive: true, force: true }) })
   assert.deepEqual(readSnapshot(reloaded).settings, {
     transport: 'direct', enableImages: false, autoRestartRunning: false, persisted: true,
-    requestBurst: { workWindowMs: 60000, workLimit: 10, compactionWindowMs: 180000, compactionLimit: 2, cooldownMs: 120000 },
   })
   assert.equal(readSnapshot(reloaded).connection.transport, 'direct')
 })
@@ -95,48 +93,40 @@ test('panel snapshot exposes state but never account cookies or request credenti
   assert.doesNotMatch(snapshot, /sessionid|cookie|userAgent|secret/i)
 })
 
-test('burst protection thresholds persist, apply to the scheduler, and reject invalid edits', async t => {
+test('retired burst thresholds are not exposed or accepted', async t => {
   const { directory, store, service } = fixture(t, { persistPanelSettings: true })
-  const saved = savedState(service.updateSettings({ requestBurst: { workLimit: 3, cooldownMs: 45000 } }))
-  assert.equal(saved.settings.requestBurst.workLimit, 3)
-  assert.equal(saved.settings.requestBurst.cooldownMs, 45000)
-  assert.equal(saved.settings.requestBurst.workWindowMs, 60000)
-  const file = JSON.parse(readFileSync(runtimeSettingsFile(directory), 'utf8'))
-  assert.equal(file.requestBurst.workLimit, 3)
-  assert.equal(file.requestBurst.cooldownMs, 45000)
-  assert.deepEqual(currentRequestBurstLimits(), { ...saved.settings.requestBurst })
-
+  assert.equal('requestBurst' in readSnapshot(service).settings, false)
+  assert.equal(readSnapshot(service).settings.persisted, true)
   const before = readSnapshot(service).settings
   for (const value of [
-    { requestBurst: { workLimit: 0 } }, { requestBurst: { cooldownMs: 1.5 } }, { requestBurst: { unknown: 5 } },
-    { requestBurst: null }, { requestBurst: [] }, { requestBurst: 'fast' },
+    { requestBurst: { workLimit: 3 } }, { requestBurst: { cooldownMs: 45000 } }, { requestBurst: null },
   ]) assert.throws(() => service.updateSettings(value), { code: 'INVALID_INPUT' })
   assert.deepEqual(readSnapshot(service).settings, before)
-  assert.deepEqual(JSON.parse(readFileSync(runtimeSettingsFile(directory), 'utf8')).requestBurst, before.requestBurst)
-  assert.throws(() => new DockService({ store, requestBurst: { workLimit: 0 } }), { code: 'INVALID_INPUT' })
-
-  await service.dispose()
-  const reloaded = new DockService({ store, persistPanelSettings: true, requestBurst: { workLimit: 99 } })
-  t.onTestFinished(async () => { await reloaded.dispose(); rmSync(directory, { recursive: true, force: true }); resetRequestBurstLimits() })
-  assert.equal(readSnapshot(reloaded).settings.requestBurst.workLimit, 3)
-  assert.equal(readSnapshot(reloaded).settings.requestBurst.cooldownMs, 45000)
-  assert.equal(currentRequestBurstLimits().workLimit, 3)
-  resetRequestBurstLimits()
+  let fileExists = true
+  try { readFileSync(runtimeSettingsFile(directory)) } catch { fileExists = false }
+  assert.equal(fileExists, false, 'rejected edits must not write runtime settings')
+  const saved = savedState(service.updateSettings({ transport: 'direct', enableImages: false, autoRestartRunning: false }))
+  assert.deepEqual(saved.settings, { transport: 'direct', enableImages: false, autoRestartRunning: false, persisted: true })
+  const file = JSON.parse(readFileSync(runtimeSettingsFile(directory), 'utf8'))
+  assert.deepEqual(Object.keys(file).sort(), ['autoRestartRunning', 'enableImages', 'transport'])
+  assert.equal(store.snapshot().models[0]?.images, false)
 })
 
-test('older runtime settings without burst thresholds fall back per field', async t => {
-  const { directory, store, service } = fixture(t, { persistPanelSettings: true, requestBurst: { workLimit: 7, cooldownMs: 45000 } })
+test('legacy runtime burst fields are ignored while valid settings still load', async t => {
+  const { directory, store, service } = fixture(t, { persistPanelSettings: true })
   await service.dispose()
   writeFileSync(runtimeSettingsFile(directory), JSON.stringify({
-    transport: 'auto', enableImages: true, autoRestartRunning: true,
-    requestBurst: { workLimit: 5, cooldownMs: -1, compactonLimit: 9 },
+    transport: 'direct', enableImages: false, autoRestartRunning: false,
+    requestBurst: { workLimit: 1, cooldownMs: 1200000, compactionLimit: 0 },
   }))
-  const reloaded = new DockService({ store, persistPanelSettings: true, requestBurst: { workLimit: 7, cooldownMs: 45000 } })
-  t.onTestFinished(async () => { await reloaded.dispose(); rmSync(directory, { recursive: true, force: true }); resetRequestBurstLimits() })
-  assert.deepEqual(readSnapshot(reloaded).settings.requestBurst, {
-    workWindowMs: 60000, workLimit: 5, compactionWindowMs: 180000, compactionLimit: 2, cooldownMs: 45000,
+  const reloaded = new DockService({ store, persistPanelSettings: true })
+  t.onTestFinished(async () => {
+    await reloaded.dispose()
+    rmSync(directory, { recursive: true, force: true })
   })
-  resetRequestBurstLimits()
+  assert.deepEqual(readSnapshot(reloaded).settings, {
+    transport: 'direct', enableImages: false, autoRestartRunning: false, persisted: true,
+  })
 })
 
 test('panel snapshot lists the active account request diagnostics without credentials', async t => {
@@ -147,7 +137,7 @@ test('panel snapshot lists the active account request diagnostics without creden
   recordRequestDiagnostic(account.id, { kind: 'work', transport: 'bridge', event: 'sent' }, 1000)
   recordRequestDiagnostic(account.id, { kind: 'work', transport: 'bridge', event: 'risk', detail: 'RISK_CHALLENGE', retryAfterMs: 5000 }, 3000)
   recordRequestDiagnostic('another-account', { kind: 'light', transport: 'direct', event: 'sent' }, 4000)
-  t.onTestFinished(() => { resetRequestDiagnostics(); resetAccountScheduler(account.id); resetRequestBurstLimits() })
+  t.onTestFinished(() => { resetRequestDiagnostics(); resetAccountScheduler(account.id) })
   assert.deepEqual(readSnapshot(service).requestDiagnostics, [
     { at: 3000, kind: 'work', transport: 'bridge', gapMs: 2000, event: 'risk', detail: 'RISK_CHALLENGE', retryAfterMs: 5000 },
     { at: 1000, kind: 'work', transport: 'bridge', gapMs: null, event: 'sent' },

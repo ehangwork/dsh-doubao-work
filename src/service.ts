@@ -5,7 +5,7 @@ import { createAccountPool } from './account-pool.js'
 import { BrowserLoginManager, AuthError, verifySessionInBrowser, sanitizeIdentityQuery, type BrowserLoginOptions } from './auth.js'
 import { CheckinRequestError, BridgeUnavailableError, DoubaoClient, DoubaoError, WorkCooldownError, WorkRequestError, WorkRiskDiagnosticError, WorkTimeoutError, formatWorkRequestError, formatWorkRiskDiagnostics, formatWorkTimeoutError, modelTestImages, type DoubaoClientOptions, type ModelTestCapability } from './doubao/client.js'
 import { checkinWithBrowser, getCheckinStatusWithBrowser } from './doubao/browser-checkin.js'
-import { configureRequestBurstLimits, getAccountScheduler, REQUEST_BURST_LIMITS, resumeAccountScheduler, retireAccountScheduler, type RequestBurstLimits } from './doubao/request-scheduler.js'
+import { getAccountScheduler, resumeAccountScheduler, retireAccountScheduler } from './doubao/request-scheduler.js'
 import { recentRequestDiagnostics } from './doubao/request-diagnostics.js'
 import { BRIDGE_ACCOUNT_MISMATCH_MESSAGE, DEFAULT_BRIDGE_PORT, ensureBridge, lastBridgeDiagnosis, lastCredentialBinding, liveBridge, readDesktopSignerSession, waitForDesktopSignerReady } from './doubao/bridge.js'
 import { findDesktopIdentity } from './doubao/desktop-identity.js'
@@ -175,8 +175,6 @@ export interface ServiceOptions {
   transport?:'auto'|'direct'|'bridge'
   /** Persist settings changed from the Web panel next to the state file. Off by default for isolated tests. */
   persistPanelSettings?:boolean
-  /** Initial local burst-protection thresholds; saved panel values override these when persisted. */
-  requestBurst?:Partial<RequestBurstLimits>
 }
 export class DockService {
   readonly store:DockStore
@@ -185,7 +183,6 @@ export class DockService {
   private disposed=false
   private desktopSync:Promise<Account|undefined>|undefined
   private autoRestartRunning:boolean
-  private requestBurst:RequestBurstLimits
   private transport:DoubaoTransport
   private enableImages:boolean
   private readonly persistPanelSettings:boolean
@@ -230,15 +227,7 @@ export class DockService {
     this.autoRestartRunning=options.autoRestartRunning??true
     this.transport=options.transport??'bridge'
     this.persistPanelSettings=options.persistPanelSettings??false
-    this.requestBurst={...REQUEST_BURST_LIMITS}
-    if(options.requestBurst!==undefined){
-      if(!options.requestBurst||typeof options.requestBurst!=='object'||Array.isArray(options.requestBurst))throw new InputError('请求保护参数无效。')
-      const keys=Object.keys(REQUEST_BURST_LIMITS) as (keyof RequestBurstLimits)[]
-      for(const key of Object.keys(options.requestBurst))if(!keys.includes(key as keyof RequestBurstLimits))throw new InputError(`未知请求保护参数：${key}`)
-      for(const key of keys){const value=options.requestBurst[key];if(value===undefined)continue;if(!Number.isInteger(value)||value<=0)throw new InputError(`本地请求保护参数 ${key} 必须为正整数。`);this.requestBurst[key]=value}
-    }
-    if(this.persistPanelSettings){const saved=readRuntimeSettings(this.store.directory,{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning,requestBurst:this.requestBurst});this.transport=saved.transport;this.enableImages=saved.enableImages;this.autoRestartRunning=saved.autoRestartRunning;this.requestBurst=saved.requestBurst}
-    configureRequestBurstLimits(this.requestBurst)
+    if(this.persistPanelSettings){const saved=readRuntimeSettings(this.store.directory,{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning});this.transport=saved.transport;this.enableImages=saved.enableImages;this.autoRestartRunning=saved.autoRestartRunning}
     let createdLogin:BrowserLoginManager|undefined
     try{
     for(const account of this.store.snapshot('accounts').accounts)this.bindScheduler(account)
@@ -316,7 +305,7 @@ export class DockService {
       ...(!this.accountSwitchingSupported?{accountSwitchUnsupportedReason:ACCOUNT_SWITCH_UNSUPPORTED_REASON}:{}),
       loginState:this.login.status().state,
       connection:{transport:this.transport,directActive:this.directEnabled(),bridgePort:this.options.clientOptions?.bridgePort??DEFAULT_BRIDGE_PORT},
-      settings:{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning,requestBurst:{...this.requestBurst},persisted:this.persistPanelSettings},
+      settings:{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning,persisted:this.persistPanelSettings},
       requestDiagnostics:recentRequestDiagnostics(account?.id,20),
       summary:{modelCount:work.length,enabledCount:work.filter(model=>model.enabled).length,imageCount:work.filter(model=>model.enabled&&model.images).length,entries:models.length},
       modelRevision:state.modelRevision,
@@ -338,28 +327,16 @@ export class DockService {
   updateSettings(value:unknown):Record<string,unknown>{
     if(this.disposed)throw new HttpError(409,'插件已停用。','DISPOSED')
     if(!value||typeof value!=='object'||Array.isArray(value))throw new InputError('设置内容无效。')
-    const input=value as Record<string,unknown>,allowed=new Set(['transport','enableImages','autoRestartRunning','requestBurst'])
+    const input=value as Record<string,unknown>,allowed=new Set(['transport','enableImages','autoRestartRunning'])
     for(const key of Object.keys(input))if(!allowed.has(key))throw new InputError(`未知设置项：${key}`)
     if(input.transport!==undefined&&input.transport!=='auto'&&input.transport!=='direct'&&input.transport!=='bridge')throw new InputError('传输方式无效。')
     if(input.enableImages!==undefined&&typeof input.enableImages!=='boolean')throw new InputError('图片输入开关无效。')
     if(input.autoRestartRunning!==undefined&&typeof input.autoRestartRunning!=='boolean')throw new InputError('自动重启开关无效。')
-    let burstPatch:Partial<RequestBurstLimits>|undefined
-    if(input.requestBurst!==undefined){
-      if(!input.requestBurst||typeof input.requestBurst!=='object'||Array.isArray(input.requestBurst))throw new InputError('请求保护参数无效。')
-      const keys=Object.keys(REQUEST_BURST_LIMITS) as (keyof RequestBurstLimits)[]
-      burstPatch={}
-      for(const [key,raw] of Object.entries(input.requestBurst as Record<string,unknown>)){
-        if(!keys.includes(key as keyof RequestBurstLimits))throw new InputError(`未知请求保护参数：${key}`)
-        if(typeof raw!=='number'||!Number.isInteger(raw)||raw<=0)throw new InputError(`本地请求保护参数 ${key} 必须为正整数。`)
-        burstPatch[key as keyof RequestBurstLimits]=raw
-      }
-    }
     const imagesChanged=input.enableImages!==undefined&&input.enableImages!==this.enableImages
     if(input.transport!==undefined)this.transport=input.transport
     if(input.enableImages!==undefined)this.enableImages=input.enableImages
     if(input.autoRestartRunning!==undefined)this.autoRestartRunning=input.autoRestartRunning
-    if(burstPatch){this.requestBurst={...this.requestBurst,...burstPatch};configureRequestBurstLimits(burstPatch)}
-    if(this.persistPanelSettings)writeRuntimeSettings(this.store.directory,{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning,requestBurst:this.requestBurst})
+    if(this.persistPanelSettings)writeRuntimeSettings(this.store.directory,{transport:this.transport,enableImages:this.enableImages,autoRestartRunning:this.autoRestartRunning})
     if(imagesChanged){
       // The Seedream entry never takes image input; validation rejects it being enabled there.
       const withImages=(models:ModelConfig[])=>models.map(model=>({...model,images:model.id==='image-gen'?false:this.enableImages}))
@@ -723,7 +700,7 @@ export class DockService {
           :code==='REQUEST_RESTRICTED'?'此前请求被豆包限制，具体原因尚未确认，本地已暂停后续请求。请核对官方页面状态后重新核验账号。'
           :'账号请求已在本地暂停，请核对官方页面状态后重新核验账号。'
         entries.push([account.id,{state:'paused',code,message,...(retryAt?{retryAt:new Date(retryAt).toISOString()}:{})}])
-      }else if(retryAt)entries.push([account.id,{state:'cooldown',code:'REQUEST_COOLDOWN',message:'账号请求正在本地冷却，到期后可手动重试；插件不会自动重放原请求。',retryAt:new Date(retryAt).toISOString()}])
+      }else if(retryAt)entries.push([account.id,{state:'cooldown',code:'REQUEST_COOLDOWN',message:'账号请求正在冷却，到期后可手动重试；插件不会自动重放原请求。',retryAt:new Date(retryAt).toISOString()}])
     }
     return Object.fromEntries(entries)
   }

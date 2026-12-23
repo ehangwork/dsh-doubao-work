@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { test, vi } from 'vitest'
 import { DoubaoClient, DoubaoError, type WorkStreamEvent } from '../src/doubao/client.js'
 import type { BridgeTransport } from '../src/doubao/bridge.js'
-import { configureRequestBurstLimits, getAccountScheduler, RequestCooldownError, resetAccountScheduler, resetRequestBurstLimits, type RequestSchedulerControl, type RequestSchedulerKind } from '../src/doubao/request-scheduler.js'
-import { publicError } from '../src/service.js'
+import { getAccountScheduler, resetAccountScheduler, type RequestSchedulerControl, type RequestSchedulerKind } from '../src/doubao/request-scheduler.js'
 import type { ModelConfig } from '../src/types.js'
 import { recentRequestDiagnostics, recordRequestDiagnostic, resetRequestDiagnostics } from '../src/doubao/request-diagnostics.js'
 
@@ -105,88 +104,18 @@ test('light and heavy requests share the one-second token spacing', async () => 
   } finally { resetAccountScheduler(accountId); vi.useRealTimers() }
 })
 
-test('heavy request burst enters a protective cooldown and keeps its reason for clients and the service', async () => {
+test('long work and compaction bursts never arm a local cooldown', async () => {
   vi.useFakeTimers()
   const accountId = randomUUID()
   const signal = new AbortController().signal
   try {
     const scheduler = getAccountScheduler(accountId)
-    for (let i = 0; i < 10; i++) await take(scheduler, signal, 'work', i === 0 ? 0 : 1000)
-    let failure: unknown
-    const pending = scheduler.acquire(signal, 'work').catch((error: unknown) => { failure = error })
-    await vi.advanceTimersByTimeAsync(1000)
-    await pending
-    assert.ok(failure instanceof RequestCooldownError)
-    assert.equal(failure.retryAfterMs, 120000)
-    assert.match(failure.reason ?? '', /对话或重试请求过于频繁/)
-    const client = new DoubaoClient({ session, accountId, requestForTests: async () => identityResponse() })
-    const clientFailure = await client.getIdentity().catch((error: unknown) => error)
-    assert.ok(clientFailure instanceof DoubaoError)
-    assert.equal(clientFailure.code, 'REQUEST_COOLDOWN')
-    assert.match(clientFailure.message, /对话或重试请求过于频繁/)
-    const mapped = publicError(clientFailure)
-    assert.equal(mapped.status, 429)
-    assert.equal(mapped.code, 'REQUEST_COOLDOWN')
-    assert.match(mapped.error, /对话或重试请求过于频繁/)
-    const cooldownLog = recentRequestDiagnostics(accountId)
-    assert.ok(cooldownLog.some(entry => entry.event === 'cooldown' && entry.kind === 'light' && entry.transport === 'fixture' && /对话或重试请求过于频繁/.test(entry.detail ?? '')))
-    await vi.advanceTimersByTimeAsync(120000)
-    await take(scheduler, signal, 'work')
-  } finally { resetAccountScheduler(accountId); resetRequestDiagnostics(accountId); vi.useRealTimers() }
-})
-
-test('light calls do not occupy the heavy sliding window', async () => {
-  vi.useFakeTimers()
-  const accountId = randomUUID()
-  const signal = new AbortController().signal
-  try {
-    const scheduler = getAccountScheduler(accountId)
-    for (let i = 0; i < 12; i++) await take(scheduler, signal, 'light', i === 0 ? 0 : 1000)
-    for (let i = 0; i < 10; i++) await take(scheduler, signal, 'work', 1000)
+    for (let i = 0; i < 25; i++) await take(scheduler, signal, 'work', i === 0 ? 0 : 1000)
+    for (let i = 0; i < 5; i++) await take(scheduler, signal, 'compaction', 1000)
+    for (let i = 0; i < 5; i++) await take(scheduler, signal, 'light', 1000)
     assert.doesNotThrow(() => scheduler.assertAvailable())
+    assert.equal(scheduler.retryAt, undefined)
   } finally { resetAccountScheduler(accountId); vi.useRealTimers() }
-})
-
-test('compaction uses a stricter window and verification recovery clears its cooldown', async () => {
-  vi.useFakeTimers()
-  const accountId = randomUUID()
-  const signal = new AbortController().signal
-  try {
-    const scheduler = getAccountScheduler(accountId)
-    await take(scheduler, signal, 'compaction')
-    await take(scheduler, signal, 'compaction', 1000)
-    let failure: unknown
-    const pending = scheduler.acquire(signal, 'compaction').catch((error: unknown) => { failure = error })
-    await vi.advanceTimersByTimeAsync(1000)
-    await pending
-    assert.ok(failure instanceof RequestCooldownError)
-    assert.match(failure.reason ?? '', /连续压缩上下文过于频繁/)
-    scheduler.resumeVerification()
-    await take(scheduler, signal, 'compaction')
-    assert.doesNotThrow(() => scheduler.assertAvailable())
-  } finally { resetAccountScheduler(accountId); vi.useRealTimers() }
-})
-
-test('local burst thresholds can be adjusted at runtime', async () => {
-  vi.useFakeTimers()
-  const accountId = randomUUID()
-  const signal = new AbortController().signal
-  try {
-    configureRequestBurstLimits({ workLimit: 1, cooldownMs: 5000 })
-    const scheduler = getAccountScheduler(accountId)
-    await take(scheduler, signal, 'work')
-    let failure: unknown
-    const pending = scheduler.acquire(signal, 'work').catch((error: unknown) => { failure = error })
-    await vi.advanceTimersByTimeAsync(1000)
-    await pending
-    assert.ok(failure instanceof RequestCooldownError)
-    assert.equal(failure.retryAfterMs, 5000)
-    assert.throws(() => configureRequestBurstLimits({ workLimit: 0 }), /正整数/)
-  } finally {
-    resetRequestBurstLimits()
-    resetAccountScheduler(accountId)
-    vi.useRealTimers()
-  }
 })
 
 test('request diagnostics record per-account transport, kind and intervals in a bounded ring', async () => {
