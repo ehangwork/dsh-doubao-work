@@ -68,10 +68,11 @@ function codeFences(text) {
 const MAX_TOOL_MARKUP_BYTES = 1_000_000;
 /**
  * Models sometimes ignore the declared fence: `<doubao-tool>{...}</doubao-tool>`,
- * or internal delimiter tokens leak before the opening fence so the line no
- * longer begins with it. Recognize only call-shaped payloads so prose that
- * mentions the syntax is not treated as a call. The extracted body still goes
- * through the same declared-tool and schema validation as a canonical fence.
+ * internal delimiter tokens leak before the opening fence, or ordinary prose
+ * runs directly into it (`…点击。```doubao-tool`). Recognize only call-shaped
+ * payloads so prose that mentions the syntax is not treated as a call. The
+ * extracted body still goes through the same declared-tool and schema
+ * validation as a canonical fence.
  */
 function alternateToolMarkup(text) {
     const spans = [];
@@ -95,15 +96,16 @@ function alternateToolMarkup(text) {
         const body = text.slice(bodyStart, close);
         if (callAttempt(body)) {
             const end = close + '</doubao-tool>'.length;
-            spans.push({ start: open, end, body });
+            spans.push({ start: open, end, body, closed: true });
             cursor = end;
         }
         else
             cursor = bodyStart;
     }
-    // A complete doubao-tool fence whose opening marker shares its line with a
-    // leaked prefix (e.g. `<|DELIM_Q7b|>```doubao-tool`). codeFences only opens a
-    // fence at the start of a line, so such a block never parsed.
+    // A doubao-tool fence whose opening marker shares its line with prose or a
+    // leaked prefix (e.g. `…点击。```doubao-tool` / `<|DELIM_Q7b|>```doubao-tool`).
+    // codeFences only opens a fence at the start of a line, so such a block never
+    // parsed. Keep ordinary prose before the marker, but strip leaked pollution.
     const lines = text.split('\n'), starts = [];
     let at = 0;
     for (const line of lines) {
@@ -113,11 +115,17 @@ function alternateToolMarkup(text) {
     const lineAt = (index) => lines[index].replace(/\r$/, '');
     for (let index = 0; index < lines.length; index++) {
         const opening = /^(.*?)(`{3,}|~{3,})doubao-tool[ \t]*$/.exec(lineAt(index));
-        // Only leaked special tokens (`<|…|>`) count as pollution. An ordinary
-        // sentence before the fence is still a Markdown tool example.
-        if (!opening || !opening[1]?.trim() || !/<\||\|>|<｜|｜>|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(opening[1]))
+        if (!opening || !opening[1]?.trim())
             continue;
+        const prefix = opening[1];
         const marker = opening[2];
+        const leaked = /<\||\|>|<｜|｜>|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(prefix);
+        const trimmedPrefix = prefix.trimEnd();
+        const afterSentence = /[。！？.!?][”’"'）)\]】》」』]*$/.test(trimmedPrefix);
+        // A colon or other inline label still introduces a Markdown example. A
+        // completed sentence directly running into the fence is the model drift.
+        if (!leaked && !afterSentence)
+            continue;
         let closeIndex = -1;
         for (let next = index + 1; next < lines.length; next++) {
             const closing = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(lineAt(next));
@@ -126,14 +134,17 @@ function alternateToolMarkup(text) {
                 break;
             }
         }
-        if (closeIndex < 0)
-            continue;
-        const body = text.slice(starts[index] + lines[index].length + 1, starts[closeIndex]);
+        const closed = closeIndex >= 0;
+        const body = text.slice(starts[index] + lines[index].length + 1, closed ? starts[closeIndex] : text.length);
         if (!callAttempt(body))
             continue;
-        const end = starts[closeIndex] + lines[closeIndex].length;
-        spans.push({ start: starts[index], end, body });
-        index = closeIndex;
+        const start = leaked ? starts[index] : starts[index] + trimmedPrefix.length;
+        const end = closed ? starts[closeIndex] + lines[closeIndex].length : text.length;
+        spans.push({ start, end, body, closed });
+        if (closed)
+            index = closeIndex;
+        else
+            break;
     }
     return spans.sort((left, right) => left.start - right.start);
 }
@@ -336,7 +347,7 @@ export function parseToolCalls(text, declaredTools, makeId = (i) => 'call_' + Da
         }
         masked += text.slice(maskedAt);
         for (const markup of alternateToolMarkup(masked)) {
-            const parsed = parseCallJsonList(markup.body.trim(), declaredTools, patterns, true);
+            const parsed = parseCallJsonList(markup.body.trim(), declaredTools, patterns, markup.closed);
             rejectedCalls ||= parsed.rejected;
             for (const reason of parsed.reasons)
                 rejectedReasons.add(reason);

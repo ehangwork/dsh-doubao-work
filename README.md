@@ -30,11 +30,13 @@
     `brief_list` 真实请求参数，并让官方页面代发请求补签名（签名算法不落进插件）。
 - 模型输出的 `doubao-tool` 代码围栏会被转成 DSH 的 `tool-call`；实际读写文件 / 执行命令 / 联网由
   DSH 宿主完成，再把 `[tool result]` 回传给模型（提示词模拟的工具调用）。
-- 模型在长会话里偶尔会把工具调用写成漂移格式：用 `<doubao-tool>…</doubao-tool>` 标签包住 JSON，或
-  在 `doubao-tool` 围栏前泄漏 `<|…|>` 内部 token。插件会扣留这些原始标记、不展示给用户，把其中的
-  JSON 交给与标准围栏相同的“已声明工具 + 参数 schema”校验；通过后照常生成 DSH 工具调用，工具名未
-  开放、JSON 无效或参数不符时仍拒绝，按纠正提示重试一次，仍不通过则明确报 `INVALID_TOOL_CALL`。
-  普通正文里提到 `doubao-tool`、普通代码围栏里的示例仍按普通文本处理。
+- 模型在长会话里偶尔会把工具调用写成漂移格式：用 `<doubao-tool>…</doubao-tool>` 标签包住 JSON，
+  在 `doubao-tool` 围栏前泄漏 `<|…|>` 内部 token，或在完整句子（`。！？.!?`）后紧贴围栏
+  （如 `…点击。```doubao-tool`）。插件会扣留这些原始标记、不展示给用户，把其中的 JSON 交给与标准
+  围栏相同的“已声明工具 + 参数 schema”校验；通过后照常生成 DSH 工具调用，工具名未开放、JSON 无效
+  或参数不符时仍拒绝，按纠正提示重试一次，仍不通过则明确报 `INVALID_TOOL_CALL`。完整 JSON 仅缺少
+  闭合围栏时也会接受，真正截断的 JSON 仍拒绝。普通正文里提到 `doubao-tool`、冒号引入的行内示例与
+  普通代码围栏里的示例仍按普通文本处理。
 - 图片输入：走官方页面的资源上传通道；默认对所有工作模型开启（上游菜单不返回逐模型模态标记，
   由 `enableImages` 全局开关控制）。
 - 确认卡同步：豆包工作流里出现需要用户确认的审批 / 本地操作卡时，插件暂停等待，并在当前会话输入框
@@ -52,7 +54,7 @@
 
 - macOS（本轮只在 macOS 上验证；源码保留了 dock 原有的 Windows / Linux 分支，未实测）。
 - 已安装并登录豆包桌面客户端（`/Applications/Doubao.app`）。
-- DSH `0.2.2-rc.5` ～ `0.4.0`（当前 desktop profile：`0.3.0-rc.4`）。
+- DSH `0.2.2-rc.5` ～ `<0.5.0-0`（兼容声明保留 0.2/0.3，并适配 `0.4.0-rc.1`；当前 desktop profile：`0.4.0-rc.1`）。
 
 安装方式：在 Harness 的插件页添加本目录，或使用 `plugin_manager` 的 `install_bundle` 指向本目录。
 已经装进 desktop profile 的话，本地改动并构建后，对 `include:dsh-doubao-work` 先 `set_plugin(enabled=false)`

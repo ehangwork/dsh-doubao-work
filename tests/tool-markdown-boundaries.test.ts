@@ -112,6 +112,38 @@ test('tag-wrapped and leaked-token fence calls are accepted through the same dec
   }
 })
 
+test('a doubao-tool fence attached directly to prose is accepted while the prose is preserved', () => {
+  const parsed = parse(`继续读取文件。\`\`\`doubao-tool\n${call}\n\`\`\``)
+  assert.equal(parsed.rejectedCalls, false)
+  assert.equal(parsed.rejectedReasons, undefined)
+  assert.equal(parsed.calls.length, 1)
+  assert.equal(parsed.calls[0].name, 'read_file')
+  assert.deepEqual(JSON.parse(parsed.calls[0].arguments), { path: 'a.ts' })
+  assert.equal(parsed.text, '继续读取文件。')
+  assert.doesNotMatch(parsed.text, /doubao-tool|"arguments"/)
+})
+
+test('inline-attached fences accept complete JSON without a closing fence but still reject truncated or undeclared calls', () => {
+  const complete = parse(`继续读取文件。\`\`\`doubao-tool\n${call}`)
+  assert.equal(complete.rejectedCalls, false)
+  assert.equal(complete.calls.length, 1)
+  assert.equal(complete.text, '继续读取文件。')
+
+  const truncated = parse('继续读取文件。```doubao-tool\n{"name":"read_file","arguments":{"path":')
+  assert.equal(truncated.calls.length, 0)
+  assert.equal(truncated.rejectedCalls, true)
+  assert.deepEqual(truncated.rejectedReasons, ['unclosed-fence'])
+  assert.match(truncated.text, /继续读取文件。/)
+  assert.doesNotMatch(truncated.text, /doubao-tool|"arguments"/)
+
+  const undeclared = parse('继续读取文件。```doubao-tool\n{"name":"delete_everything","arguments":{}}\n```')
+  assert.equal(undeclared.calls.length, 0)
+  assert.equal(undeclared.rejectedCalls, true)
+  assert.deepEqual(undeclared.rejectedReasons, ['unknown-tool'])
+  assert.match(undeclared.text, /继续读取文件。/)
+  assert.doesNotMatch(undeclared.text, /doubao-tool|delete_everything/)
+})
+
 test('alternate-markup calls still fail closed on broken JSON, undeclared names and wrong schemas', () => {
   const brokenTag = parse(`说明。\n\n<doubao-tool>\n{"name":"read_file","arguments":{"path":\n</doubao-tool>`)
   assert.equal(brokenTag.calls.length, 0)

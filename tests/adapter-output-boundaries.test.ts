@@ -161,6 +161,7 @@ test.each([false, true])('recognized tool markup drift is normalized into a decl
   const cases = [
     '继续读取文件。\n\n<doubao-tool>\n' + callJson + '\n</doubao-tool>',
     '继续读取文件。\n<|DELIM_Q7b|><|<|DELIM_Q7b|>```doubao-tool\n' + callJson + '\n```\n',
+    '继续读取文件。```doubao-tool\n' + callJson + '\n```',
   ]
   for (const text of cases) {
     let requests = 0
