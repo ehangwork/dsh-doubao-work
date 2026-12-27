@@ -5,10 +5,10 @@ import{tmpdir}from'node:os'
 import{join}from'node:path'
 import{DockStore}from'../src/store.js'
 import{validateModels,validateSession}from'../src/validation.js'
-import type{ActivityMetadata,DockState}from'../src/types.js'
+import type{ActivityMetadata,DockState,ModelConfig}from'../src/types.js'
 function scratch(t:TestContext){const dir=mkdtempSync(join(tmpdir(),'doubao-store-test-'));t.onTestFinished(()=>rmSync(dir,{recursive:true,force:true}));return dir}
 const session={cookie:'sessionid=test-only-not-a-real-session; sid_tt=test',userAgent:'Test Browser/1',query:{aid:'test',device_id:'test-device'},capturedAt:'2026-11-28T10:00:00Z'}
-const model={id:'work-5',name:'工作模型',modelItemKey:'5',mode:'work',source:'manual',enabled:true,contextWindow:128000,maxTokens:8192,images:false,reasoning:true,tools:true,thinking:'auto'}
+const model:ModelConfig={id:'work-5',name:'工作模型',modelItemKey:'5',mode:'work',source:'manual',enabled:true,contextWindow:256000,maxTokens:8192,images:false,reasoning:true,tools:true,thinking:'auto'}
 test('sessions persist atomically with owner-only permissions; public accounts never contain secrets',t=>{
  const dir=scratch(t),store=new DockStore(dir);const{id}=store.saveSession(session,{userId:'user-1',nickname:'测试'},'工作账号','browser')
  assert.equal(store.snapshot().activeAccountId,id);assert.equal(new DockStore(dir).account()?.session.cookie,session.cookie)
@@ -123,6 +123,20 @@ test('large context budgets validate and persist across store reloads',t=>{
  assert.equal(new DockStore(dir).snapshot().models[0].contextWindow,512000)
  assert.equal(validateModels([{...model,contextWindow:1_000_000}])[0].contextWindow,1_000_000)
  assert.throws(()=>validateModels([{...model,contextWindow:1_000_001}]))
+})
+
+test('legacy default context windows migrate to the 256k request budget without overriding custom values',t=>{
+ const dir=scratch(t),store=new DockStore(dir)
+ const{id}=store.saveSession(session,{userId:'legacy-window-user'},'旧窗口账号','manual')
+ const legacy={...model,id:'legacy-window',modelItemKey:'legacy-window',contextWindow:128000}
+ const custom={...model,id:'custom-window',modelItemKey:'custom-window',contextWindow:512000}
+ store.mutate(d=>{
+  d.models=[legacy,custom]
+  d.modelProfiles={[id]:[{...legacy,id:'profile-legacy',modelItemKey:'profile-legacy'},{...custom,id:'profile-custom',modelItemKey:'profile-custom'}]}
+ })
+ const restored=new DockStore(dir)
+ assert.deepEqual(restored.snapshot().models.map(row=>[row.id,row.contextWindow]),[['legacy-window',256000],['custom-window',512000]])
+ assert.deepEqual(restored.snapshot().modelProfiles?.[id]?.map(row=>[row.id,row.contextWindow]),[['profile-legacy',256000],['profile-custom',512000]])
 })
 
 test('upstream campaign labels survive model validation, save and reload',t=>{

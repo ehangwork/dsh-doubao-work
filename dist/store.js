@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { text, validateSession, validateModels, object, InputError } from './validation.js';
+import { DEFAULT_CONTEXT_WINDOW, LEGACY_DEFAULT_CONTEXT_WINDOW } from './model-context.js';
 import { DEFAULT_WORK_TIMEOUTS, isWorkTimeouts } from './doubao/work-timeouts.js';
 import { sealSecret, unsealSecret } from './sealed-store.js';
 import { AtomicReplaceCommittedError, atomicReplaceUtf8File, readBoundedUtf8File } from './file-io.js';
@@ -48,6 +49,16 @@ function readModelProfiles(value, ids, recovery) {
     if (entries.some(([id]) => !owners.has(id)))
         throw new InputError('账号模型配置无效');
     return Object.fromEntries(entries.map(([id, models]) => [id, validateModels(models)]));
+}
+function migrateLegacyContextWindow(models) {
+    let changed = false;
+    const next = models.map(model => {
+        if (model.contextWindow !== LEGACY_DEFAULT_CONTEXT_WINDOW || model.maxTokens !== 8192)
+            return model;
+        changed = true;
+        return { ...model, contextWindow: DEFAULT_CONTEXT_WINDOW };
+    });
+    return { models: next, changed };
 }
 function empty() { return { version: 2, accounts: [], activeAccountId: null, autoSwitch: false, accountPoolIds: [], models: [], modelRevision: 0, workTimeouts: { ...DEFAULT_WORK_TIMEOUTS }, requestBarriers: {}, requestIntents: {}, activities: [], health: {}, quota: {}, autoCheckin: false, checkins: {}, checkinChecks: {} }; }
 export function requestBarrierKey(account) { return createHash('sha256').update(JSON.stringify(account.identity?.userId ? ['user', account.identity.userId] : ['account', account.id])).digest('hex'); }
@@ -100,11 +111,24 @@ export class DockStore {
                         migrated = true;
                     }
                 }
-                this.data = { ...empty(), accounts, models: validateModels(raw.models), activeAccountId: accounts.some(a => a.id === raw.activeAccountId) ? raw.activeAccountId : accounts[0]?.id ?? null };
+                const upgradedModels = migrateLegacyContextWindow(validateModels(raw.models));
+                this.data = { ...empty(), accounts, models: upgradedModels.models, activeAccountId: accounts.some(a => a.id === raw.activeAccountId) ? raw.activeAccountId : accounts[0]?.id ?? null };
+                if (upgradedModels.changed)
+                    migrated = true;
                 if (raw.modelProfiles !== undefined) {
                     const profiles = readModelProfiles(raw.modelProfiles, ids, this.recoveryAccounts);
-                    if (profiles)
+                    if (profiles) {
+                        let profilesChanged = false;
+                        for (const id of Object.keys(profiles)) {
+                            const upgraded = migrateLegacyContextWindow(profiles[id]);
+                            profiles[id] = upgraded.models;
+                            if (upgraded.changed)
+                                profilesChanged = true;
+                        }
                         this.data.modelProfiles = profiles;
+                        if (profilesChanged)
+                            migrated = true;
+                    }
                 }
                 if (raw.modelRevision !== undefined) {
                     if (!Number.isSafeInteger(raw.modelRevision) || Number(raw.modelRevision) < 0)

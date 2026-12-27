@@ -18,7 +18,7 @@ vi.mock('node:fs', async original => {
 })
 
 const session: DoubaoSessionSecret = { cookie: 'sessionid=synthetic-sealed-secret; msToken=synthetic-token', userAgent: 'Synthetic Sealed Browser', referer: 'https://www.doubao.com/chat/', capturedAt: '2026-12-06T00:00:00.000Z' }
-const model = { id: 'work-5', name: '保留模型', modelItemKey: '5', mode: 'work', source: 'manual', enabled: true, contextWindow: 128000, maxTokens: 8192, images: false, reasoning: true, tools: true, thinking: 'auto' } as const
+const model = { id: 'work-5', name: '保留模型', modelItemKey: '5', mode: 'work', source: 'manual', enabled: true, contextWindow: 256000, maxTokens: 8192, images: false, reasoning: true, tools: true, thinking: 'auto' } as const
 function scratch(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), 'doubao-sealed-test-'))
   t.onTestFinished(() => { faults.backupUnavailable = false; rmSync(directory, { recursive: true, force: true }) })

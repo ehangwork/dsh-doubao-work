@@ -9,7 +9,7 @@ import type { DoubaoClient } from '../src/doubao/client.js'
 import type { ModelConfig } from '../src/types.js'
 
 const session = { cookie: 'sessionid=offline-model-profile', userAgent: 'Offline Browser', capturedAt: '2026-12-14T00:00:00.000Z' }
-const model: ModelConfig = { id: 'profile-model', name: 'Profile model', modelItemKey: '9', mode: 'work', source: 'manual', enabled: true, contextWindow: 128000, maxTokens: 8192, images: false, reasoning: false, tools: false, thinking: 'disabled' }
+const model: ModelConfig = { id: 'profile-model', name: 'Profile model', modelItemKey: '9', mode: 'work', source: 'manual', enabled: true, contextWindow: 256000, maxTokens: 8192, images: false, reasoning: false, tools: false, thinking: 'disabled' }
 
 function fixture(t: TestContext, options: { rows?: () => ModelConfig[]; automatic?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'doubao-model-profiles-')), store = new DockStore(directory)
@@ -72,15 +72,15 @@ test('catalog synchronization rebases every account profile by stable model key'
   const f = fixture(t, { rows: () => rows })
   await f.service.dispatch('POST', '/accounts/activate', { id: f.first.id })
   let state = f.service.state()
-  await f.service.dispatch('POST', '/models/save', { expectedRevision: state.modelRevision, expectedAccountId: f.first.id, models: [{ ...model, enabled: false, maxTokens: 4096 }] })
+  await f.service.dispatch('POST', '/models/save', { expectedRevision: state.modelRevision, expectedAccountId: f.first.id, models: [{ ...model, enabled: false, maxTokens: 4096, contextWindow: 192000 }] })
   await f.service.dispatch('POST', '/accounts/activate', { id: f.second.id })
   state = f.service.state()
-  await f.service.dispatch('POST', '/models/save', { expectedRevision: state.modelRevision, expectedAccountId: f.second.id, models: [{ ...model, maxTokens: 2048 }] })
+  await f.service.dispatch('POST', '/models/save', { expectedRevision: state.modelRevision, expectedAccountId: f.second.id, models: [{ ...model, maxTokens: 2048, contextWindow: 200000 }] })
   rows.splice(0, 1, { ...model, id: 'renamed-model', name: 'Renamed model', modelItemKey: '9', contextWindow: 256000 })
   await f.service.dispatch('POST', '/models/discover')
-  assert.deepEqual(f.service.getModels().map(row => [row.id, row.maxTokens, row.contextWindow]), [['renamed-model', 2048, 128000], ['image-gen', 8192, 128000]])
+  assert.deepEqual(f.service.getModels().map(row => [row.id, row.maxTokens, row.contextWindow]), [['renamed-model', 2048, 200000], ['image-gen', 8192, 256000]])
   await f.service.dispatch('POST', '/accounts/activate', { id: f.first.id })
-  assert.deepEqual(f.service.getModels().map(row => [row.id, row.enabled, row.maxTokens, row.contextWindow]), [['renamed-model', false, 4096, 128000], ['image-gen', true, 8192, 128000]])
+  assert.deepEqual(f.service.getModels().map(row => [row.id, row.enabled, row.maxTokens, row.contextWindow]), [['renamed-model', false, 4096, 192000], ['image-gen', true, 8192, 256000]])
 })
 
 test('automatic account pool mode uses the shared model directory and reports no independent profile support', async t => {
