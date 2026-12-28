@@ -118,8 +118,8 @@ export interface AdapterDeps {
         projectId: string;
         projectName?: string;
     } | undefined;
-    /** Resolve a configured project name for the account bound to this attempt. */
-    resolveProject?: (account: Account, signal?: AbortSignal) => Promise<{
+    /** Resolve the project for the account and trusted Host session bound to this attempt. */
+    resolveProject?: (account: Account, signal?: AbortSignal, sessionId?: string) => Promise<{
         projectId: string;
         projectName?: string;
     } | undefined>;

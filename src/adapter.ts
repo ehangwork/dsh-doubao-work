@@ -74,8 +74,8 @@ export interface AdapterDeps {
   /** Compatibility hook for adapters that do not expose profile identity. */
   isManuallySelectedAccount?: (account: Account) => boolean
   project?: () => { projectId: string; projectName?: string } | undefined
-  /** Resolve a configured project name for the account bound to this attempt. */
-  resolveProject?: (account: Account, signal?: AbortSignal) => Promise<{ projectId: string; projectName?: string } | undefined>
+  /** Resolve the project for the account and trusted Host session bound to this attempt. */
+  resolveProject?: (account: Account, signal?: AbortSignal, sessionId?: string) => Promise<{ projectId: string; projectName?: string } | undefined>
 }
 
 export interface VerificationWaitRequest {
@@ -696,7 +696,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
           const uploadedImages = hasInputImages ? await inputImages() : []
           assertCurrent()
           if (resolveProject && this.deps.resolveProject) {
-            project = await this.deps.resolveProject(current, options.signal) ?? project
+            project = await this.deps.resolveProject(current, options.signal, sessionId) ?? project
             resolveProject = false
             assertCurrent()
           }
@@ -856,7 +856,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
           if (sessionId) this.conversations.forget(sessionId, current)
           generatedInternally = true
           progress()
-          const imageProject = await this.deps.resolveProject?.(current, options.signal) ?? this.deps.project?.() ?? project
+          const imageProject = await this.deps.resolveProject?.(current, options.signal, sessionId) ?? this.deps.project?.() ?? project
           assertCurrent()
           const generated: DoubaoImage[] = []
           let imageEnded = false

@@ -3,9 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'vitest'
-import { createDoubaoAdapter, type HostChunk } from '../src/adapter.js'
+import { createDoubaoAdapter, type GenerateOptions, type HostChunk } from '../src/adapter.js'
 import { MemoryConversationStore } from '../src/conversations.js'
 import { DoubaoClient, DoubaoError, WorkRequestError, type WorkChatOptions, type WorkStreamEvent } from '../src/doubao/client.js'
+import { NATIVE_IMAGE_TOOL } from '../src/doubao/image-routing.js'
 import { DockService } from '../src/service.js'
 import { DockStore } from '../src/store.js'
 import type { Account, ModelConfig } from '../src/types.js'
@@ -131,4 +132,95 @@ test('startup A prewarming survives B then A adapter calls without duplicate acc
   assert.deepEqual(resolutions, ['A', 'B'])
   assert.deepEqual(calls.sort((one, two) => one.account.localeCompare(two.account)), [{ account: 'A', projectId: '101' }, { account: 'B', projectId: '202' }])
   for (const chunks of turns) assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
+})
+
+test('project resolution receives the trusted host sessionId on stale-thread retries and new sessions', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'doubao-project-session-'))
+  const store = new DockStore(directory)
+  const service = new DockService({ store, accountSwitchSupported: true, createClient: () => ({}) as unknown as DoubaoClient })
+  const saved = store.saveSession({ cookie: 'sessionid=project-session', userAgent: 'Offline project test', capturedAt: '2026-12-07T00:00:00Z' }, { userId: 'project-session' }, 'A', 'manual')
+  const account = store.account(saved.id)!
+  t.onTestFinished(async () => { await service.dispose(); rmSync(directory, { recursive: true, force: true }) })
+  const resolutions: Array<{ accountId: string; sessionId: string | undefined }> = []
+  const calls: WorkChatOptions[] = []
+  const conversations = new MemoryConversationStore()
+  conversations.set('stale-session', account, { conversationId: 'old-thread', requestMode: 'chat' })
+  const adapter = createDoubaoAdapter({
+    getAccount: service.getAccount, getModels: () => [model], isAccountCurrent: service.isAccountCurrent,
+    bindAccountPool: service.bindAccountPool, project: service.project, conversations,
+    resolveProject: async (selected, _signal, sessionId) => {
+      resolutions.push({ accountId: selected.id, sessionId })
+      return { projectId: '303', projectName: 'Workspace-abcd1234' }
+    },
+    createClient: () => ({
+      streamWorkChat: (_prompt: string, options: WorkChatOptions) => (async function* () {
+        calls.push(options)
+        if (calls.length === 1) throw new WorkRequestError(new DoubaoError('Offline stale thread', 'INVALID_REQUEST', 400, 710020202), { promptBytes: 100, toolCount: 0 })
+        yield { done: true }
+      })(),
+    }) as unknown as DoubaoClient,
+  })
+  await collect(adapter.stream({ model: model.id, sessionId: 'stale-session', messages: [{ role: 'user', content: 'continue' }] }))
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].conversation?.conversationId, 'old-thread')
+  assert.equal(calls[0].project, undefined)
+  assert.equal(calls[1].conversation, undefined)
+  assert.deepEqual(calls[1].project, { projectId: '303', projectName: 'Workspace-abcd1234' })
+  assert.deepEqual(resolutions, [{ accountId: account.id, sessionId: 'stale-session' }])
+
+  await collect(adapter.stream({ model: model.id, sessionId: 'new-session', messages: [{ role: 'user', content: 'fresh' }] }))
+  assert.equal(calls.length, 3)
+  assert.deepEqual(calls[2].project, { projectId: '303', projectName: 'Workspace-abcd1234' })
+  assert.deepEqual(resolutions, [
+    { accountId: account.id, sessionId: 'stale-session' },
+    { accountId: account.id, sessionId: 'new-session' },
+  ])
+})
+
+test('the internal image turn resolves with the host sessionId and keeps the resolved project', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'doubao-project-image-'))
+  const store = new DockStore(directory)
+  const service = new DockService({ store, accountSwitchSupported: true, createClient: () => ({}) as unknown as DoubaoClient })
+  const saved = store.saveSession({ cookie: 'sessionid=project-image', userAgent: 'Offline project test', capturedAt: '2026-12-07T00:00:00Z' }, { userId: 'project-image' }, 'A', 'manual')
+  const account = store.account(saved.id)!
+  t.onTestFinished(async () => { await service.dispose(); rmSync(directory, { recursive: true, force: true }) })
+  const chatModel: ModelConfig = { id: 'pro', modelItemKey: '5', name: '豆包 2.1 Pro', mode: 'work', source: 'remote', enabled: true, contextWindow: 128000, maxTokens: 8192, images: false, reasoning: true, tools: true, thinking: 'enabled' }
+  const imageModel: ModelConfig = { ...chatModel, id: 'image-gen', modelItemKey: '9', name: '豆包 生图（Seedream）', reasoning: false, tools: false, thinking: 'disabled' }
+  const tools = [{ name: 'workbuddy_draw_image' }, { name: 'read_file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } }]
+  const fence = (name = NATIVE_IMAGE_TOOL, args: unknown = { prompt: '春日动漫肖像' }) => '```doubao-tool\n' + JSON.stringify({ name, arguments: args }) + '\n```'
+  const resolutions: Array<{ accountId: string; sessionId: string | undefined }> = []
+  const calls: Array<{ prompt: string; options: WorkChatOptions }> = []
+  let resolutionCount = 0
+  const adapter = createDoubaoAdapter({
+    getAccount: service.getAccount, getModels: () => [chatModel, imageModel], isAccountCurrent: service.isAccountCurrent,
+    bindAccountPool: service.bindAccountPool, project: service.project, conversations: new MemoryConversationStore(),
+    resolveProject: async (selected, _signal, sessionId) => {
+      resolutions.push({ accountId: selected.id, sessionId })
+      resolutionCount++
+      return { projectId: String(700 + resolutionCount), projectName: `Workspace-${sessionId}` }
+    },
+    createClient: () => ({
+      streamWorkChat: (prompt: string, options: WorkChatOptions) => (async function* () {
+        calls.push({ prompt, options })
+        if (options.skill === 'imageGen') {
+          yield { images: [{ taskId: 'generated', variant: 'image_preview', url: 'https://fixture.invalid/preview.png' }] }
+          yield { images: [{ taskId: 'generated', variant: 'image_ori_raw', url: 'https://fixture.invalid/original.png' }] }
+          yield { done: true }
+          return
+        }
+        if (calls.length === 1) { yield { text: fence() }; yield { done: true }; return }
+        yield { text: '完成。' }; yield { done: true }
+      })(),
+    }) as unknown as DoubaoClient,
+  })
+  const request: GenerateOptions = { model: chatModel.id, sessionId: 'image-session', tools, messages: [{ role: 'user', content: '生成一张图片' }] }
+  const rows = await collect(adapter.stream(request))
+  assert.equal(calls.length, 3)
+  assert.equal(calls[1].options.skill, 'imageGen')
+  assert.deepEqual(calls[1].options.project, { projectId: '702', projectName: 'Workspace-image-session' })
+  assert.deepEqual(resolutions, [
+    { accountId: account.id, sessionId: 'image-session' },
+    { accountId: account.id, sessionId: 'image-session' },
+  ])
+  assert.equal(rows.at(-1)?.type, 'finish')
 })

@@ -719,7 +719,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
                     const uploadedImages = hasInputImages ? await inputImages() : [];
                     assertCurrent();
                     if (resolveProject && this.deps.resolveProject) {
-                        project = await this.deps.resolveProject(current, options.signal) ?? project;
+                        project = await this.deps.resolveProject(current, options.signal, sessionId) ?? project;
                         resolveProject = false;
                         assertCurrent();
                     }
@@ -911,7 +911,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
                         this.conversations.forget(sessionId, current);
                     generatedInternally = true;
                     progress();
-                    const imageProject = await this.deps.resolveProject?.(current, options.signal) ?? this.deps.project?.() ?? project;
+                    const imageProject = await this.deps.resolveProject?.(current, options.signal, sessionId) ?? this.deps.project?.() ?? project;
                     assertCurrent();
                     const generated = [];
                     let imageEnded = false;

@@ -14,6 +14,10 @@ type ProjectBinding = {
     projectId: string;
     projectName?: string;
 };
+export interface WorkspaceProjectRef {
+    workspaceId: string;
+    title?: string;
+}
 export declare class HttpError extends Error {
     readonly status: number;
     readonly code: string;
@@ -43,8 +47,10 @@ export interface ServiceOptions {
     /** @internal Use an injected client for offline check-in tests; never read from host config. */
     checkinForTests?: boolean;
     projectId?: string;
-    /** Used when projectId is empty: lookup by exact name, creating it on first use. */
+    /** Used when projectId is empty: explicit global name, lookup/create on first use. */
     projectName?: string;
+    /** Trusted DSH workspace lookup for a Harness session. Optional so tests/pages work without a Host. */
+    resolveWorkspace?: (sessionId: string) => WorkspaceProjectRef | undefined;
     /** Settings panel palette: auto follows host/system, light/dark explicitly override host aliases. */
     theme?: 'auto' | 'light' | 'dark';
     /** Reuse the desktop client's login over CDP; restart it when it lacks a debug port. */
@@ -130,12 +136,13 @@ export declare class DockService {
     ensureDesktopAccount: (signal?: AbortSignal) => Promise<Account | undefined>;
     getModelProfileId: () => string | null;
     getModels: () => ModelConfig[];
+    private workspaceProject;
     project: () => {
         projectId: string;
         projectName?: string;
     } | undefined;
     /** Resolve a name-only project before a new conversation is created. */
-    resolveProject: (account: Account, signal?: AbortSignal) => Promise<ProjectBinding | undefined>;
+    resolveProject: (account: Account, signal?: AbortSignal, sessionId?: string) => Promise<ProjectBinding | undefined>;
     private clearProjectResolution;
     isAccountCurrent: (account: Account) => boolean;
     bindAccountPool: (signal?: AbortSignal) => import("./account-pool.js").AccountPoolBinding;

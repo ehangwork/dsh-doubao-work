@@ -10,6 +10,8 @@ import { requiresSubscription } from './model-access.js'
 export const name = 'dsh-doubao-work'
 export const inject = ['llm']
 
+interface WorkspaceRegistryLike { resolveBySession?(sessionId: string): { id?: unknown; title?: unknown } | undefined }
+
 /**
  * Slimmed fork of dsh-doubao-dock@0.11.0.
  *
@@ -25,7 +27,7 @@ export const Config = z.object({
   enableImages: z.boolean().default(true).description('为工作模型开启图片输入（豆包目录不返回模态标记，默认开启；个别模型不支持时请关闭）'),
   transport: z.union(['auto', 'direct', 'bridge']).default('auto').description('auto：优先用磁盘 Cookie 直连，缺元数据时用客户端同步一次；direct：只用磁盘 Cookie，不启动客户端；bridge：始终经官方客户端页面签名'),
   projectId: z.string().default('').description('可选：固定绑定的豆包工作项目 ID（纯数字）；留空则不绑定，或使用 projectName 按名称查找/创建'),
-  projectName: z.string().default('').description('可选：未填 projectId 时使用的豆包项目名称；首次使用时查找，不存在则创建'),
+  projectName: z.string().default('').description('可选：未填 projectId 时使用；配置后作为全局固定项目名（所有工作区共用），留空则按 DSH 工作区自动映射为「工作区标题-工作区ID前8位」'),
   allowedPluginTools: z.array(z.string()).default([]).description('额外开放给豆包的工具完整名称（默认隔离其他插件；仅放行本轮 Harness 已声明的同名工具，不支持通配符）'),
 })
 
@@ -64,6 +66,14 @@ export function apply(
   const conversations = new FileConversationStore()
   const confirmations = new ConfirmationBroker()
   const autoRestartRunning = config.autoRestartRunning ?? true
+  const resolveWorkspace = (sessionId: string) => {
+    try {
+      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+      const workspace = registry?.resolveBySession?.(sessionId)
+      if (!workspace || workspace.id === undefined || workspace.id === null) return undefined
+      return { workspaceId: String(workspace.id), ...(typeof workspace.title === 'string' ? { title: workspace.title } : {}) }
+    } catch { return undefined }
+  }
   const clientOptions = {
     desktopIdentity: envBoolean('DOUBAO_WORK_DESKTOP_IDENTITY', true),
     bridge: envBoolean('DOUBAO_WORK_SIGNED_BRIDGE', true),
@@ -78,6 +88,7 @@ export function apply(
     transport: config.transport ?? 'auto',
     projectId: config.projectId,
     projectName: config.projectName,
+    resolveWorkspace,
     persistPanelSettings: true,
     forgetAccountConversations: id => conversations.forgetAccount(id),
     onModelsUpdated: () => { ctx.emit('llm/models-updated', 'doubao') },

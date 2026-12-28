@@ -68,6 +68,7 @@ type CheckinResult={accountId:string;ok:true;checkin:CheckinStatus}|{accountId:s
 class AutoCheckinSkipped extends Error {}
 type AccountImportResult={index:number;label:string;ok:true}|{index:number;label:string;ok:false;error:string;code:string}
 type ProjectBinding={projectId:string;projectName?:string}
+export interface WorkspaceProjectRef{workspaceId:string;title?:string}
 type ProjectPending={accountId:string;session:string;controller:AbortController;waiters:number;promise:Promise<ProjectBinding|undefined>}
 export class HttpError extends Error {constructor(readonly status:number,message:string,readonly code='REQUEST_FAILED'){super(message)}}
 function mergeWorkTimeouts(current:WorkTimeouts,value:Record<string,unknown>):WorkTimeouts{
@@ -163,8 +164,10 @@ export interface ServiceOptions {
   /** @internal Use an injected client for offline check-in tests; never read from host config. */
   checkinForTests?:boolean
   projectId?:string
-  /** Used when projectId is empty: lookup by exact name, creating it on first use. */
+  /** Used when projectId is empty: explicit global name, lookup/create on first use. */
   projectName?:string
+  /** Trusted DSH workspace lookup for a Harness session. Optional so tests/pages work without a Host. */
+  resolveWorkspace?:(sessionId:string)=>WorkspaceProjectRef|undefined
   /** Settings panel palette: auto follows host/system, light/dark explicitly override host aliases. */
   theme?:'auto'|'light'|'dark'
   /** Reuse the desktop client's login over CDP; restart it when it lacks a debug port. */
@@ -510,6 +513,16 @@ export class DockService {
     return state.activeAccountId&&!(state.autoSwitch&&this.accountSwitchingSupported)?state.activeAccountId:null
   }
   getModels=():ModelConfig[]=>this.store.modelsFor(this.getModelProfileId())
+  private workspaceProject= (sessionId:string|undefined):{name:string;workspaceId:string}|undefined=>{
+    if(!sessionId)return undefined
+    let workspace:WorkspaceProjectRef|undefined
+    try{workspace=this.options.resolveWorkspace?.(sessionId)}catch{return undefined}
+    const workspaceId=workspace?.workspaceId?.trim()
+    if(!workspaceId)return undefined
+    const suffix=`-${workspaceId.slice(0,8)}`
+    const title=workspace?.title?.trim()||'工作区'
+    return{name:title.slice(0,Math.max(0,200-suffix.length))+suffix,workspaceId}
+  }
   project=():{projectId:string;projectName?:string}|undefined=>{
     const projectId=this.options.projectId?.trim()
     if(!projectId||!/^\d{1,32}$/.test(projectId))return undefined
@@ -517,13 +530,16 @@ export class DockService {
     return{projectId,...(projectName?{projectName}:{})}
   }
   /** Resolve a name-only project before a new conversation is created. */
-  resolveProject=async(account:Account,signal?:AbortSignal):Promise<ProjectBinding|undefined>=>{
+  resolveProject=async(account:Account,signal?:AbortSignal,sessionId?:string):Promise<ProjectBinding|undefined>=>{
     signal?.throwIfAborted()
     const fixed=this.project()
     if(fixed)return fixed
-    const name=this.options.projectName?.trim().slice(0,200)
+    const configured=this.options.projectName?.trim().slice(0,200)
+    const workspace=configured?undefined:this.workspaceProject(sessionId)
+    const name=configured||workspace?.name
     if(!name||!this.isAccountCurrent(account))return undefined
-    const key=JSON.stringify([account.id,name]),session=JSON.stringify(account.session)
+    const scope=workspace?workspace.workspaceId:''
+    const key=JSON.stringify([account.id,scope,name]),session=JSON.stringify(account.session)
     const cached=this.projectCache.get(key)
     const age=cached?Date.now()-cached.at:NaN
     if(cached&&cached.session===session&&age>=0&&age<10*60_000)return{projectId:cached.projectId,projectName:name}

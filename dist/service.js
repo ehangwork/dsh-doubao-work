@@ -631,6 +631,23 @@ export class DockService {
         return state.activeAccountId && !(state.autoSwitch && this.accountSwitchingSupported) ? state.activeAccountId : null;
     };
     getModels = () => this.store.modelsFor(this.getModelProfileId());
+    workspaceProject = (sessionId) => {
+        if (!sessionId)
+            return undefined;
+        let workspace;
+        try {
+            workspace = this.options.resolveWorkspace?.(sessionId);
+        }
+        catch {
+            return undefined;
+        }
+        const workspaceId = workspace?.workspaceId?.trim();
+        if (!workspaceId)
+            return undefined;
+        const suffix = `-${workspaceId.slice(0, 8)}`;
+        const title = workspace?.title?.trim() || '工作区';
+        return { name: title.slice(0, Math.max(0, 200 - suffix.length)) + suffix, workspaceId };
+    };
     project = () => {
         const projectId = this.options.projectId?.trim();
         if (!projectId || !/^\d{1,32}$/.test(projectId))
@@ -639,15 +656,18 @@ export class DockService {
         return { projectId, ...(projectName ? { projectName } : {}) };
     };
     /** Resolve a name-only project before a new conversation is created. */
-    resolveProject = async (account, signal) => {
+    resolveProject = async (account, signal, sessionId) => {
         signal?.throwIfAborted();
         const fixed = this.project();
         if (fixed)
             return fixed;
-        const name = this.options.projectName?.trim().slice(0, 200);
+        const configured = this.options.projectName?.trim().slice(0, 200);
+        const workspace = configured ? undefined : this.workspaceProject(sessionId);
+        const name = configured || workspace?.name;
         if (!name || !this.isAccountCurrent(account))
             return undefined;
-        const key = JSON.stringify([account.id, name]), session = JSON.stringify(account.session);
+        const scope = workspace ? workspace.workspaceId : '';
+        const key = JSON.stringify([account.id, scope, name]), session = JSON.stringify(account.session);
         const cached = this.projectCache.get(key);
         const age = cached ? Date.now() - cached.at : NaN;
         if (cached && cached.session === session && age >= 0 && age < 10 * 60_000)
