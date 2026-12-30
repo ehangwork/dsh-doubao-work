@@ -4,6 +4,7 @@ import { DoubaoClient, type DoubaoClientOptions } from './doubao/client.js';
 import { checkinWithBrowser, getCheckinStatusWithBrowser } from './doubao/browser-checkin.js';
 import { type WorkTimeouts } from './doubao/work-timeouts.js';
 import { HistoryTransferGate } from './history-transfer.js';
+import { WorkConfirmations } from './work-confirmations.js';
 import type { Account, AccountRequestStatus, ModelConfig, QuotaSummary } from './types.js';
 export declare const VERSION = "0.1.0";
 export declare const ROUTE_PREFIX = "/plugins/dsh-doubao-work";
@@ -67,6 +68,7 @@ export declare class DockService {
     readonly store: DockStore;
     readonly login: BrowserLoginManager;
     readonly historyTransfers: HistoryTransferGate;
+    readonly workConfirmations: WorkConfirmations;
     private disposed;
     private desktopSync;
     private autoRestartRunning;

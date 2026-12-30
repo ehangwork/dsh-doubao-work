@@ -15,6 +15,7 @@ import { requiresSubscription } from './model-access.js'
 import { hostImageTarget, LlmAdapterBase } from './protocol/host.js'
 import { ConversationCapacityError, MAX_CONTEXT_MESSAGE_HASHES, MemoryConversationStore, type ConversationStore, type WorkConversation } from './conversations.js'
 import type { HistoryTransferGate } from './history-transfer.js'
+import type { WorkConfirmations } from './work-confirmations.js'
 
 export const PROVIDER_ID = 'doubao'
 export const PROVIDER_NAME = '豆包工作 · Doubao Work'
@@ -63,6 +64,8 @@ export interface AdapterDeps {
   historyTransfers?: Pick<HistoryTransferGate, 'authorize'>
   /** Show a Doubao confirmation in the Harness conversation and return one explicit choice. */
   confirmInteraction?: (confirmation: WorkConfirmationPrompt, signal?: AbortSignal) => Promise<WorkConfirmationDecision>
+  /** Ephemeral official-client authorization notices shown in the Harness composer dock. */
+  workConfirmations?: Pick<WorkConfirmations, 'wait'>
   /**
    * Show a verification card after a risk challenge and wait for the user to say
    * the official verification is done. Only a refused request that was never
@@ -708,7 +711,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
               conversation = { ...cursor, requestMode }
               if (!generatedInternally) this.conversations.set(sessionId, current, conversation)
             }
-            for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort, requestMode, requestKind: compaction ? 'compaction' : 'harness', declaredTools: tools, ...(uploadedImages.length ? { images: uploadedImages } : {}), ...(imageTurn ? { skill: 'imageGen' as const } : {}), ...(project ? { project } : {}), signal: options.signal, onProgress: markProgress, ...(sessionId && this.deps.confirmInteraction ? { confirmInteraction: (confirmation, signal) => this.deps.confirmInteraction!({ ...confirmation, sessionId }, signal) } : {}), ...(conversation ? { conversation, clearContext: !incremental } : {}) })) {
+            for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort, requestMode, requestKind: compaction ? 'compaction' : 'harness', declaredTools: tools, ...(uploadedImages.length ? { images: uploadedImages } : {}), ...(imageTurn ? { skill: 'imageGen' as const } : {}), ...(project ? { project } : {}), signal: options.signal, onProgress: markProgress, ...(sessionId && this.deps.workConfirmations && !options.purpose ? { waitForUser: (notice, signal) => this.deps.workConfirmations!.wait(sessionId, current.id, notice, signal) } : {}), ...(sessionId && this.deps.confirmInteraction ? { confirmInteraction: (confirmation, signal) => this.deps.confirmInteraction!({ ...confirmation, sessionId }, signal) } : {}), ...(conversation ? { conversation, clearContext: !incremental } : {}) })) {
               if (sessionId && event.conversation) {
                 const { context: _upstreamContext, ...cursor } = event.conversation
                 conversation = { ...(conversation?.conversationId === cursor.conversationId ? conversation : {}), ...cursor, requestMode }

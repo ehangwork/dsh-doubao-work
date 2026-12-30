@@ -166,6 +166,20 @@ function chunkContent(payload) {
     }
     return blocks;
 }
+function fullMessageBlocks(payload) {
+    const value = record(payload);
+    if (!value)
+        return undefined;
+    const message = record(value.message);
+    const content = record(value.content) ?? record(message?.content);
+    const fromContent = content ? contentBlocks(content) : undefined;
+    if (fromContent !== undefined)
+        return fromContent;
+    const fromMessage = message ? contentBlocks(message) : undefined;
+    if (fromMessage !== undefined)
+        return fromMessage;
+    return typeof value.block_type === 'number' ? value : undefined;
+}
 const JSON_CONTENT_TYPE = /^application\/(?:[a-z0-9.+-]*\+)?json\s*(?:;|$)/i;
 /**
  * Two interaction cards stop a Doubao Work turn without ever sending the final
@@ -357,19 +371,10 @@ function clipText(value, max) {
 function inspectInteractionBlock(node, found) {
     const item = record(node);
     if (!item)
-        return;
+        return false;
     const blockType = item.block_type;
     const content = record(item.content);
     const blockId = string(item.block_id) ?? string(item.blockId);
-    if (typeof blockType === 'number' && Object.hasOwn(USER_CONFIRMATION_BLOCKS, blockType)) {
-        const label = USER_CONFIRMATION_BLOCKS[blockType];
-        found.confirmation ??= label;
-        if (!found.approval) {
-            const plan = blockConfirmationPlan(item, content, label, blockId);
-            if (plan)
-                found.approval = plan;
-        }
-    }
     const ask = record(content?.interaction_ask_block);
     if (ask && number(ask.status) === 1 && number(ask.quick_reply_scene) !== 11) {
         found.ask = true;
@@ -385,22 +390,37 @@ function inspectInteractionBlock(node, found) {
             }
     }
     const quick = record(content?.quick_reply_block);
-    if (quick && number(quick.status) === 1 && APPROVAL_QUICK_REPLY_SCENES.has(number(quick.scene) ?? -1)) {
-        found.confirmation ??= '确认操作或授权';
-        if (!found.approval) {
-            const plan = quickReplyConfirmationPlan(item, content ?? {}, quick, blockId);
-            if (plan)
-                found.approval = plan;
-        }
+    const blockLabel = typeof blockType === 'number' && Object.hasOwn(USER_CONFIRMATION_BLOCKS, blockType)
+        ? USER_CONFIRMATION_BLOCKS[blockType] : undefined;
+    const quickApproval = Boolean(quick && number(quick.status) === 1 && APPROVAL_QUICK_REPLY_SCENES.has(number(quick.scene) ?? -1));
+    const label = blockLabel ?? (quickApproval ? '确认操作或授权' : undefined);
+    if (!label)
+        return false;
+    found.confirmation ??= label;
+    if (!found.approval) {
+        const plan = blockLabel ? blockConfirmationPlan(item, content, label, blockId)
+            : quickReplyConfirmationPlan(item, content ?? {}, quick, blockId);
+        if (plan)
+            found.approval = plan;
     }
+    const context = record(quick?.decision_context) ?? record(content?.decision_context) ?? record(item.decision_context);
+    const clean = (value, size) => clarifyLabel(value, size)?.replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
+    const title = clean(context?.title, 320);
+    const environment = clean(record(context?.environment)?.title, 64);
+    const notices = found.confirmations ??= [];
+    if (notices.length >= 32)
+        throw userConfirmationError(label);
+    notices.push({
+        label, ...(blockId ? { blockId } : {}), ...(title ? { title } : {}), ...(environment ? { environment } : {}),
+    });
+    return true;
 }
 function workInteraction(node) {
-    const found = { ask: false, questions: [] };
+    const found = { ask: false, questions: [], output: node };
     if (Array.isArray(node))
-        for (const block of node)
-            inspectInteractionBlock(block, found);
-    else
-        inspectInteractionBlock(node, found);
+        found.output = node.filter(block => !inspectInteractionBlock(block, found));
+    else if (inspectInteractionBlock(node, found))
+        found.output = [];
     return found;
 }
 /** Upstream text never reaches this message; only the fixed label above does. */
@@ -2375,6 +2395,72 @@ export class DoubaoClient {
                     pendingConfirmations.delete(plan.key);
                 }
             };
+            const hasBufferedEnd = (frames, index, parser) => {
+                const final = (frame) => {
+                    if (frame.event !== 'SSE_REPLY_END' || !frame.data)
+                        return false;
+                    try {
+                        return number(record(JSON.parse(frame.data))?.end_type) === 3;
+                    }
+                    catch {
+                        return false;
+                    }
+                };
+                for (let i = index + 1; i < frames.length; i++)
+                    if (final(frames[i]))
+                        return true;
+                return new DoubaoFrameParser().push(parser.rest, true).some(final);
+            };
+            const handledCards = new Set();
+            const awaitCards = async (notices, source, closed, bufferedEnd) => {
+                for (const { blockId, ...notice } of notices) {
+                    const key = blockId && blockId.length <= 256 ? JSON.stringify([source, blockId, notice]) : undefined;
+                    if (key && handledCards.has(key))
+                        continue;
+                    clientActionPending = true;
+                    if (!options.waitForUser || handledCards.size >= 64 || !key) {
+                        requestRejected = true;
+                        throw userConfirmationError(notice.label);
+                    }
+                    // Once the user can act in the official client, generation may resume
+                    // upstream at any moment. Only an immediate fallback is a known refusal.
+                    responseTimer.pause(false);
+                    const waiting = new AbortController();
+                    const signal = AbortSignal.any([life.signal, waiting.signal]);
+                    const decision = await Promise.race([
+                        options.waitForUser(notice, signal),
+                        closed.then(() => {
+                            life.signal.throwIfAborted();
+                            if (responderError)
+                                throw responderError;
+                            if (bufferedEnd)
+                                return new Promise(() => { });
+                            throw new DoubaoError('等待确认时豆包响应流提前断开，本轮未完成。', 'STREAM_CLOSED', 502);
+                        }),
+                    ]).finally(() => waiting.abort());
+                    life.signal.throwIfAborted();
+                    this.assertCurrent();
+                    if (decision === 'stop')
+                        throw new DoubaoError('已停止等待豆包确认。请在豆包客户端核对本次操作的状态。', 'USER_CONFIRMATION_STOPPED', 409);
+                    if (decision === 'expired')
+                        throw new DoubaoError('等待确认已过期。请到豆包客户端核对，然后重新发起。', 'USER_CONFIRMATION_EXPIRED', 409);
+                    if (decision !== 'handled') {
+                        requestRejected = true;
+                        throw userConfirmationError(notice.label);
+                    }
+                    handledCards.add(key);
+                    clientActionPending = false;
+                    responseTimer.start(outputSeen);
+                }
+            };
+            const settleInteraction = async (interaction, source, closed, bufferedEnd) => {
+                if (interaction.confirmations?.length && options.waitForUser) {
+                    await awaitCards(interaction.confirmations, source, closed, bufferedEnd);
+                    return;
+                }
+                if (interaction.confirmation)
+                    await resolveConfirmation(interaction);
+            };
             /** Only changed card text is relayed, so repeated patches stay quiet. */
             const statusUpdates = (node, emitted) => {
                 const found = [];
@@ -2434,7 +2520,8 @@ export class DoubaoClient {
                                 throw new DoubaoError('豆包子智能体流式帧超过大小限制。', 'INVALID_RESPONSE', 502);
                             throw error;
                         }
-                        for (const frame of frames) {
+                        for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
+                            const frame = frames[frameIndex];
                             life.signal.throwIfAborted();
                             diagnostics.frameCount += 1;
                             if (WORK_FRAME_EVENTS.has(frame.event ?? ''))
@@ -2492,15 +2579,26 @@ export class DoubaoClient {
                                     return;
                                 continue;
                             }
+                            if (frame.event === 'FULL_MSG_NOTIFY') {
+                                const blocks = fullMessageBlocks(payload);
+                                if (blocks !== undefined) {
+                                    const interaction = workInteraction(blocks);
+                                    if (interaction.confirmations?.length || interaction.confirmation) {
+                                        await settleInteraction(interaction, task.taskId, reader.closed, hasBufferedEnd(frames, frameIndex, taskParser));
+                                    }
+                                }
+                                continue;
+                            }
                             const content = frame.event === 'STREAM_MSG_NOTIFY' ? contentBlocks(frameValue?.content)
                                 : frame.event === 'STREAM_CHUNK' ? chunkContent(payload)
                                     : frame.event === 'CHUNK_DELTA' ? payload : undefined;
                             if (content === undefined)
                                 continue;
                             const interaction = workInteraction(content);
-                            if (interaction.confirmation)
-                                await resolveConfirmation(interaction);
-                            const statuses = statusUpdates(content, emitted);
+                            if (interaction.confirmations?.length || interaction.confirmation) {
+                                await settleInteraction(interaction, task.taskId, reader.closed, hasBufferedEnd(frames, frameIndex, taskParser));
+                            }
+                            const statuses = statusUpdates(interaction.output, emitted);
                             if (statuses.length) {
                                 consumerPaused = true;
                                 responseTimer.pause(false);
@@ -2509,8 +2607,8 @@ export class DoubaoClient {
                                 if (!life.signal.aborted)
                                     responseTimer.start(outputSeen);
                             }
-                            const collected = collectText(content, state);
-                            const updatedImages = imageUpdates(content);
+                            const collected = collectText(interaction.output, state);
+                            const updatedImages = imageUpdates(interaction.output);
                             const text = task.depth === 0 ? collected.text : '';
                             const reasoning = task.depth === 0 ? collected.reasoning : collected.text + collected.reasoning;
                             if (collected.text || collected.reasoning || updatedImages)
@@ -2565,7 +2663,7 @@ export class DoubaoClient {
                     ...(images ? { images } : {}),
                 };
             };
-            const handle = async (frame) => {
+            const handle = async (frame, frames, index) => {
                 this.assertCurrent();
                 let payload = {};
                 if (frame.data) {
@@ -2633,6 +2731,13 @@ export class DoubaoClient {
                     return undefined;
                 }
                 if (frame.event === 'FULL_MSG_NOTIFY') {
+                    const blocks = fullMessageBlocks(payload);
+                    if (blocks !== undefined) {
+                        const interaction = workInteraction(blocks);
+                        if (interaction.confirmations?.length || interaction.confirmation) {
+                            await settleInteraction(interaction, 'main', reader.closed, hasBufferedEnd(frames, index, parser));
+                        }
+                    }
                     const updatedImages = imageUpdates(payload);
                     if (updatedImages?.length) {
                         phase = 'response';
@@ -2650,10 +2755,11 @@ export class DoubaoClient {
                         throw new DoubaoError('豆包工作运行时未能完成本轮任务。', 'TASK_RUNTIME_UNAVAILABLE', 502);
                     const blocks = contentBlocks(content);
                     const interaction = workInteraction(blocks);
-                    if (interaction.confirmation)
-                        await resolveConfirmation(interaction);
-                    const collected = collectText(blocks, state);
-                    const updatedImages = imageUpdates(blocks);
+                    if (interaction.confirmations?.length || interaction.confirmation) {
+                        await settleInteraction(interaction, 'main', reader.closed, hasBufferedEnd(frames, index, parser));
+                    }
+                    const collected = collectText(interaction.output, state);
+                    const updatedImages = imageUpdates(interaction.output);
                     if (collected.text || collected.reasoning || updatedImages)
                         phase = 'response';
                     visible ||= Boolean(collected.text) || Boolean(updatedImages?.length);
@@ -2666,10 +2772,11 @@ export class DoubaoClient {
                     options.onProgress?.();
                     const content = frame.event === 'STREAM_CHUNK' ? chunkContent(payload) : payload;
                     const interaction = workInteraction(content);
-                    if (interaction.confirmation)
-                        await resolveConfirmation(interaction);
-                    const collected = collectText(content, state);
-                    const updatedImages = imageUpdates(content);
+                    if (interaction.confirmations?.length || interaction.confirmation) {
+                        await settleInteraction(interaction, 'main', reader.closed, hasBufferedEnd(frames, index, parser));
+                    }
+                    const collected = collectText(interaction.output, state);
+                    const updatedImages = imageUpdates(interaction.output);
                     if (collected.text || collected.reasoning || updatedImages)
                         phase = 'response';
                     // No verified snapshot discriminator: preserve deltas even when prefixes match.
@@ -2721,7 +2828,8 @@ export class DoubaoClient {
                         throw new DoubaoError('豆包流式帧超过大小限制。', 'INVALID_RESPONSE', 502);
                     throw error;
                 }
-                for (const frame of frames) {
+                for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
+                    const frame = frames[frameIndex];
                     // A consumer can cancel or time out while suspended at any yield,
                     // including when the next frame is already in this same byte chunk.
                     life.signal.throwIfAborted();
@@ -2738,7 +2846,7 @@ export class DoubaoClient {
                         diagnostics.recognizedFrames += 1;
                     if (frameEvents.length < 16)
                         frameEvents.push(diagnosticEvent(frame.event));
-                    const event = await handle(frame);
+                    const event = await handle(frame, frames, frameIndex);
                     if (event || pendingConversation) {
                         // While the consumer holds a chunk we cannot observe queued frames.
                         // The absolute deadline and caller cancellation still apply.

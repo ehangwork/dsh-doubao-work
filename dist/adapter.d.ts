@@ -5,6 +5,7 @@ import { type InboundTool } from './doubao/tools.js';
 import { LlmAdapterBase } from './protocol/host.js';
 import { type ConversationStore } from './conversations.js';
 import type { HistoryTransferGate } from './history-transfer.js';
+import type { WorkConfirmations } from './work-confirmations.js';
 export declare const PROVIDER_ID = "doubao";
 export declare const PROVIDER_NAME = "\u8C46\u5305\u5DE5\u4F5C \u00B7 Doubao Work";
 interface Block {
@@ -104,6 +105,8 @@ export interface AdapterDeps {
     historyTransfers?: Pick<HistoryTransferGate, 'authorize'>;
     /** Show a Doubao confirmation in the Harness conversation and return one explicit choice. */
     confirmInteraction?: (confirmation: WorkConfirmationPrompt, signal?: AbortSignal) => Promise<WorkConfirmationDecision>;
+    /** Ephemeral official-client authorization notices shown in the Harness composer dock. */
+    workConfirmations?: Pick<WorkConfirmations, 'wait'>;
     /**
      * Show a verification card after a risk challenge and wait for the user to say
      * the official verification is done. Only a refused request that was never

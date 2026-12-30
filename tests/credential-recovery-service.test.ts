@@ -9,7 +9,7 @@ import type { DoubaoClient } from '../src/doubao/client.js'
 import type { ModelConfig } from '../src/types.js'
 
 const session = { cookie: 'sessionid=recovery-fixture-secret', userAgent: 'Recovery Agent', capturedAt: '2026-12-06T00:00:00.000Z' }
-const model: ModelConfig = { id: '9', modelItemKey: '9', name: 'Work', enabled: true, mode: 'work', source: 'remote', contextWindow: 256000, maxTokens: 8192, images: false, tools: true, reasoning: false, thinking: 'disabled' }
+const model: ModelConfig = { id: '9', modelItemKey: '9', name: 'Work', enabled: true, mode: 'work', source: 'remote', contextWindow: 262144, maxTokens: 8192, images: false, tools: true, reasoning: false, thinking: 'disabled' }
 
 test('credential recovery reaches service state and diagnostics without credentials or identity', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-recovery-api-'))

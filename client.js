@@ -489,12 +489,15 @@ window.__ModuleLoader__.load({
 
     function confirmationView(pending) {
       const verification = Boolean(pending) && pending.kind === 'verification'
+      const official = Boolean(pending) && pending.kind === 'official'
+      const label = official && typeof pending.label === 'string' && pending.label ? pending.label : ''
       return {
         verification,
-        aria: verification ? '豆包安全验证' : '豆包请求确认操作或授权',
-        kicker: verification ? '豆包安全验证' : '豆包请求确认',
-        note: verification ? '请先核对豆包官方页面；如出现安全验证，完成后再点击继续。点击后本轮会重新同步登录态并接着执行。' : '仅本次有效，不会记住授权。',
-        busyLabel: verification ? '正在继续…' : '正在提交…',
+        official,
+        aria: official ? '豆包待处理事项' : verification ? '豆包安全验证' : '豆包请求确认操作或授权',
+        kicker: official ? '豆包等待你处理' + (label ? ' · ' + label : '') : verification ? '豆包安全验证' : '豆包请求确认',
+        note: official ? '请在豆包客户端核对并处理授权，再回来继续。这里只恢复接收本轮回复，不授予权限。' : verification ? '请先核对豆包官方页面；如出现安全验证，完成后再点击继续。点击后本轮会重新同步登录态并接着执行。' : '仅本次有效，不会记住授权。',
+        busyLabel: official ? '正在确认…' : verification ? '正在继续…' : '正在提交…',
       }
     }
     function confirmationQueue(pending) {
@@ -687,6 +690,7 @@ window.__ModuleLoader__.load({
     function ConfirmationDock(props) {
       const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
       const [pendingItems, setPendingItems] = useState([])
+      const [cards, setCards] = useState([])
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
       useEffect(() => {
@@ -703,6 +707,7 @@ window.__ModuleLoader__.load({
             const data = await request('/confirmation?sessionId=' + encodeURIComponent(sessionId))
             if (stopped) return
             setPendingItems(Array.isArray(data.pending) ? data.pending.filter(item => item && typeof item.id === 'string' && item.id) : [])
+            setCards(Array.isArray(data.cards) ? data.cards.filter(item => item && typeof item.id === 'string' && item.id) : [])
           } catch {
             // Keep the current card across transient poll failures; the next poll retries.
           } finally {
@@ -725,6 +730,7 @@ window.__ModuleLoader__.load({
           else clearTimer()
         }
         setPendingItems([])
+        setCards([])
         setBusy('')
         setError('')
         void load()
@@ -737,7 +743,8 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId])
       const queue = confirmationQueue(pendingItems)
-      const pending = queue.first
+      const official = queue.first ? null : (cards.length ? { ...cards[0], kind: 'official', allowLabel: '已在豆包处理，继续', denyLabel: '停止本轮' } : null)
+      const pending = queue.first || official
       const pendingId = pending && pending.id
       useEffect(() => {
         // A queued request becomes the primary card after the previous answer;
@@ -750,20 +757,28 @@ window.__ModuleLoader__.load({
         setBusy(decision)
         setError('')
         try {
-          await request('/confirmation/answer', { id: pending.id, decision })
-          setPendingItems(prev => prev.filter(item => item.id !== pending.id))
+          if (official) {
+            await request('/confirmation/answer', { id: pending.id, sessionId, action: decision === 'allow' ? 'handled' : 'stop' })
+            setCards(prev => prev.filter(item => item.id !== pending.id))
+          } else {
+            await request('/confirmation/answer', { id: pending.id, decision })
+            setPendingItems(prev => prev.filter(item => item.id !== pending.id))
+          }
         } catch (failure) {
           setError(failure && failure.message ? failure.message : '确认提交失败，请重试。')
           setBusy('')
         }
       }
       if (!pending) return null
-      const title = typeof pending.title === 'string' && pending.title ? pending.title : '豆包请求你确认操作或授权'
+      const view = confirmationView(pending)
+      const title = typeof pending.title === 'string' && pending.title ? pending.title : (view.official ? '豆包等待你处理' : '豆包请求你确认操作或授权')
       const detail = typeof pending.detail === 'string' && pending.detail ? pending.detail : ''
       const environment = typeof pending.environment === 'string' && pending.environment ? pending.environment : ''
       const allowLabel = typeof pending.allowLabel === 'string' && pending.allowLabel ? pending.allowLabel : '允许本次'
       const denyLabel = typeof pending.denyLabel === 'string' && pending.denyLabel ? pending.denyLabel : '拒绝'
-      const view = confirmationView(pending)
+      const waitNote = official && cards.length > 1
+        ? `另有 ${cards.length - 1} 条等待处理：${cards.slice(1, 4).map(item => item.title || item.label || '豆包待处理事项').join('、')}${cards.length > 4 ? ' 等' : ''}。`
+        : queue.queueNote
       return h('div', { className: 'dw-confirm-wrap' + (view.verification ? ' verification' : ''), role: 'alertdialog', 'aria-label': view.aria },
         h('div', { className: 'dw-confirm-head' },
           h('div', { className: 'dw-confirm-icon', 'aria-hidden': true }, '!'),
@@ -787,7 +802,7 @@ window.__ModuleLoader__.load({
             }, busy === 'allow' ? view.busyLabel : allowLabel),
           ),
         ),
-        queue.count > 1 ? h('div', { className: 'dw-confirm-queue', role: 'status' }, queue.queueNote) : null,
+        waitNote ? h('div', { className: 'dw-confirm-queue', role: 'status' }, waitNote) : null,
         error ? h('div', { className: 'dw-confirm-error', role: 'alert' }, error) : null,
       )
     }

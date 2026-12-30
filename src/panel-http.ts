@@ -101,17 +101,32 @@ export function handlePanelHttp(service: DockService, req: IncomingMessage, res:
       else if (method === 'GET' && path === '/diagnostics') result = service.diagnostics()
       else if (method === 'GET' && path === '/login/status') result = await service.dispatch('GET', '/login/status', undefined, { signal })
       else if (method === 'GET' && path === '/confirmation') {
-        result = { ok: true, pending: confirmations?.list(requestUrl.searchParams.get('sessionId') ?? undefined) ?? [] }
+        const sessionId = requestUrl.searchParams.get('sessionId') ?? ''
+        const accountId = service.getAccount()?.id ?? null
+        result = {
+          ok: true,
+          pending: confirmations?.list(sessionId || undefined) ?? [],
+          cards: sessionId ? service.workConfirmations.list(sessionId, accountId) : [],
+        }
       } else if (method === 'POST' && path === '/confirmation/answer') {
         const input = await readJson(req)
         const body = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : undefined
         const id = typeof body?.id === 'string' ? body.id.trim() : ''
-        const decision = body?.decision
-        if (!id || id.length > 80 || (decision !== 'allow' && decision !== 'reject')) {
-          throw new HttpError(400, '确认参数无效。', 'INVALID_CONFIRMATION')
+        if (!id || id.length > 80) throw new HttpError(400, '确认参数无效。', 'INVALID_CONFIRMATION')
+        const action = body?.action
+        if (action === 'handled' || action === 'stop') {
+          const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+          if (!sessionId || sessionId.length > 512) throw new HttpError(400, '确认参数无效。', 'INVALID_CONFIRMATION')
+          const accountId = service.getAccount()?.id ?? null
+          if (!accountId || !service.workConfirmations.answer(sessionId, accountId, id, action)) {
+            throw new HttpError(409, '该确认请求已结束、超时或已被处理。', 'CONFIRMATION_NOT_PENDING')
+          }
+        } else {
+          const decision = body?.decision
+          if (decision !== 'allow' && decision !== 'reject') throw new HttpError(400, '确认参数无效。', 'INVALID_CONFIRMATION')
+          if (!confirmations) throw new HttpError(503, '确认服务当前不可用。', 'CONFIRMATION_UNAVAILABLE')
+          if (!confirmations.answer(id, decision)) throw new HttpError(409, '该确认请求已结束、超时或已被处理。', 'CONFIRMATION_NOT_PENDING')
         }
-        if (!confirmations) throw new HttpError(503, '确认服务当前不可用。', 'CONFIRMATION_UNAVAILABLE')
-        if (!confirmations.answer(id, decision)) throw new HttpError(409, '该确认请求已结束、超时或已被处理。', 'CONFIRMATION_NOT_PENDING')
         result = { ok: true }
       }
       else if (method === 'POST' && path === '/settings') result = service.updateSettings(await readJson(req))

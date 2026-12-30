@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createHash,randomUUID } from 'node:crypto'
 import type { DockState, Account, PublicAccount, DoubaoSessionSecret, SessionIdentity, Health, QuotaSummary, CheckinStatus, CheckinCheck, VerifiedAccountImport, Activity, ActivityMetadata, ActivityItem, RequestBarrier, GenerationIntent, ModelConfig } from './types.js'
 import { text,validateSession,validateModels,object,InputError } from './validation.js'
-import { DEFAULT_CONTEXT_WINDOW, LEGACY_DEFAULT_CONTEXT_WINDOW } from './model-context.js'
+import { DEFAULT_CONTEXT_WINDOW, LEGACY_DEFAULT_CONTEXT_WINDOW, PREVIOUS_DEFAULT_CONTEXT_WINDOW } from './model-context.js'
 import { DEFAULT_WORK_TIMEOUTS, isWorkTimeouts } from './doubao/work-timeouts.js'
 import { sealSecret,unsealSecret } from './sealed-store.js'
 import { AtomicReplaceCommittedError, atomicReplaceUtf8File, readBoundedUtf8File } from './file-io.js'
@@ -55,7 +55,7 @@ function readModelProfiles(value:unknown,ids:Set<string>,recovery:RecoveryAccoun
 function migrateLegacyContextWindow(models:ModelConfig[]):{models:ModelConfig[];changed:boolean}{
   let changed=false
   const next=models.map(model=>{
-    if(model.contextWindow!==LEGACY_DEFAULT_CONTEXT_WINDOW||model.maxTokens!==8192)return model
+    if((model.contextWindow!==LEGACY_DEFAULT_CONTEXT_WINDOW&&model.contextWindow!==PREVIOUS_DEFAULT_CONTEXT_WINDOW)||model.maxTokens!==8192)return model
     changed=true
     return{...model,contextWindow:DEFAULT_CONTEXT_WINDOW}
   })

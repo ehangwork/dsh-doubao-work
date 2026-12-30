@@ -41,6 +41,17 @@ test('the verification waiting card is distinct from an upstream approval', () =
   assert.equal(approval.kicker, '豆包请求确认')
 })
 
+test('the official-client waiting card explains that Harness only resumes receiving after handling', () => {
+  const view = client.__test.confirmationView({ kind: 'official', label: '申请权限' })
+  assert.equal(view.official, true)
+  assert.equal(view.aria, '豆包待处理事项')
+  assert.equal(view.kicker, '豆包等待你处理 · 申请权限')
+  assert.match(view.note, /豆包客户端/u)
+  assert.match(view.note, /不授予权限/u)
+  assert.match(view.busyLabel, /确认/u)
+  assert.equal(client.__test.confirmationView({ title: '允许打开计算器吗？' }).official, false)
+})
+
 test('login state copy distinguishes a saved account from an active browser verification', () => {
   const { loginStateText } = client.__test
   assert.equal(loginStateText({ account: { id: 'acct', source: 'local', capturedAt: '2026-12-22T02:00:00.000Z' }, loginState: 'idle' }), '已保存登录态')

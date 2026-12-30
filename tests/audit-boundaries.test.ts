@@ -8,7 +8,7 @@ import { DockStore } from '../src/store.js'
 import type { DoubaoClient } from '../src/doubao/client.js'
 
 const session = { cookie: 'sessionid=audit-fixture', userAgent: 'Offline Browser', query: { aid: 'fixture', device_id: 'original-device' }, capturedAt: '2026-12-04T00:00:00.000Z' }
-const model = { id: 'audit-model', name: '测试模型', modelItemKey: 'audit-model', mode: 'work' as const, source: 'remote' as const, enabled: true, contextWindow: 256000, maxTokens: 8192, images: false, reasoning: false, tools: true, thinking: 'disabled' as const }
+const model = { id: 'audit-model', name: '测试模型', modelItemKey: 'audit-model', mode: 'work' as const, source: 'remote' as const, enabled: true, contextWindow: 262144, maxTokens: 8192, images: false, reasoning: false, tools: true, thinking: 'disabled' as const }
 function fixture(t: TestContext, client: Record<string, unknown> = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'doubao-audit-')), store = new DockStore(directory)
   const { id } = store.saveSession(session, { userId: 'audit-user', nickname: '原昵称' }, '离线账号', 'browser')

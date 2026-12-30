@@ -307,3 +307,37 @@ test('panel runs a manual check-in batch across saved accounts and returns a saf
   assert.equal(body.state.accounts.every((row: { checkin?: { status: string } }) => row.checkin?.status === 'success'), true)
   assert.doesNotMatch(JSON.stringify(body), /sessionid|cookie|userAgent/i)
 })
+
+test('panel confirmation routes relay official-client waiting cards and require an explicit session-scoped decision', async t => {
+  const f = await fixture(t)
+  const sessionId = 'panel-confirmation-session'
+  const initial = await json(await fetch(`${f.base}/confirmation?sessionId=${sessionId}`))
+  assert.deepEqual(initial.pending, [])
+  assert.deepEqual(initial.cards, [])
+
+  const handledWait = f.service.workConfirmations.wait(sessionId, f.id, { label: '申请权限', title: '读取工作区' }, new AbortController().signal)
+  const polled = await json(await fetch(`${f.base}/confirmation?sessionId=${sessionId}`))
+  assert.equal(polled.cards.length, 1)
+  assert.equal(polled.cards[0].label, '申请权限')
+  assert.equal(polled.cards[0].title, '读取工作区')
+  assert.equal(polled.cards[0].id.length > 0, true)
+
+  const wrongSession = await post(`${f.base}/confirmation/answer`, { id: polled.cards[0].id, sessionId: 'other-session', action: 'handled' })
+  assert.equal(wrongSession.status, 409)
+  const invalid = await post(`${f.base}/confirmation/answer`, { id: polled.cards[0].id, sessionId, action: 'allow' })
+  assert.equal(invalid.status, 400)
+  const handled = await post(`${f.base}/confirmation/answer`, { id: polled.cards[0].id, sessionId, action: 'handled' })
+  assert.equal(handled.status, 200)
+  assert.equal(await handledWait, 'handled')
+  const cleared = await json(await fetch(`${f.base}/confirmation?sessionId=${sessionId}`))
+  assert.deepEqual(cleared.cards, [])
+  const duplicate = await post(`${f.base}/confirmation/answer`, { id: polled.cards[0].id, sessionId, action: 'handled' })
+  assert.equal(duplicate.status, 409)
+
+  const stoppedWait = f.service.workConfirmations.wait(sessionId, f.id, { label: '请求确认操作' }, new AbortController().signal)
+  const second = await json(await fetch(`${f.base}/confirmation?sessionId=${sessionId}`))
+  assert.equal(second.cards.length, 1)
+  const stopped = await post(`${f.base}/confirmation/answer`, { id: second.cards[0].id, sessionId, action: 'stop' })
+  assert.equal(stopped.status, 200)
+  assert.equal(await stoppedWait, 'stop')
+})

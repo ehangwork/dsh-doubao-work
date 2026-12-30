@@ -6,6 +6,7 @@ import { type DesktopIdentity } from './desktop-identity.js';
 import { type BridgeDiagnosis, type BridgeInteractionReceipt, type BridgeInteractionSubmission, type BridgeTransport } from './bridge.js';
 import { type WorkInputImage } from './image-input.js';
 import { type DoubaoProjectSummary } from './project.js';
+import type { WaitForUser } from '../work-confirmations.js';
 import { type WorkDeadline, type WorkTimeouts } from './work-timeouts.js';
 export type { WorkInputImage } from './image-input.js';
 export declare class DoubaoError extends Error {
@@ -135,6 +136,8 @@ export interface WorkChatOptions {
     onProgress?: () => void;
     /** Ask the user in Harness and return one explicit decision for this turn. */
     confirmInteraction?: (confirmation: WorkConfirmationPrompt, signal?: AbortSignal) => Promise<WorkConfirmationDecision>;
+    /** Let the active Harness dock relay official-client authorization wait states. */
+    waitForUser?: WaitForUser;
     /** @internal Test seam replacing the official desktop client's communicate bridge. */
     submitInteraction?: (input: BridgeInteractionSubmission, signal?: AbortSignal) => Promise<BridgeInteractionReceipt>;
     /** @internal Test seam replacing the signed confirmation-result upload. */

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { text, validateSession, validateModels, object, InputError } from './validation.js';
-import { DEFAULT_CONTEXT_WINDOW, LEGACY_DEFAULT_CONTEXT_WINDOW } from './model-context.js';
+import { DEFAULT_CONTEXT_WINDOW, LEGACY_DEFAULT_CONTEXT_WINDOW, PREVIOUS_DEFAULT_CONTEXT_WINDOW } from './model-context.js';
 import { DEFAULT_WORK_TIMEOUTS, isWorkTimeouts } from './doubao/work-timeouts.js';
 import { sealSecret, unsealSecret } from './sealed-store.js';
 import { AtomicReplaceCommittedError, atomicReplaceUtf8File, readBoundedUtf8File } from './file-io.js';
@@ -53,7 +53,7 @@ function readModelProfiles(value, ids, recovery) {
 function migrateLegacyContextWindow(models) {
     let changed = false;
     const next = models.map(model => {
-        if (model.contextWindow !== LEGACY_DEFAULT_CONTEXT_WINDOW || model.maxTokens !== 8192)
+        if ((model.contextWindow !== LEGACY_DEFAULT_CONTEXT_WINDOW && model.contextWindow !== PREVIOUS_DEFAULT_CONTEXT_WINDOW) || model.maxTokens !== 8192)
             return model;
         changed = true;
         return { ...model, contextWindow: DEFAULT_CONTEXT_WINDOW };

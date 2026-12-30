@@ -645,3 +645,109 @@ test('a failed REQUIRE_ESCALATED upload fails clearly and stops the upstream str
   })
   assert.deepEqual(stops, [PATHS.breakStream])
 })
+
+test('an official-client authorization card waits in the dock and continues the same stream after handling', async () => {
+  const stops: string[] = []
+  const client = instance(ack
+    + approvalCard([denyItem, allowItem])
+    + frame('STREAM_CHUNK', { block_type: 10000, block_id: 'answer-after-handled', content: { text_block: { text: '已继续完成。' } } })
+    + end, stops)
+  const notices: unknown[] = []
+  const events = await collect(client.streamWorkChat('执行操作', {
+    ...options,
+    waitForUser: async (notice, signal) => {
+      assert.equal(signal.aborted, false)
+      notices.push(notice)
+      return 'handled'
+    },
+    confirmInteraction: async () => {
+      throw new Error('the production wait path must not submit a Harness-side approval')
+    },
+  }))
+  assert.deepEqual(notices, [{ label: '确认操作或授权', title: '允许打开计算器吗？', environment: '操作电脑' }])
+  assert.ok(events.some(event => event.text === '已继续完成。'))
+  assert.equal(events.at(-1)?.done, true)
+  assert.deepEqual(stops, [])
+})
+
+test.each([
+  ['stop', 'USER_CONFIRMATION_STOPPED'],
+  ['expired', 'USER_CONFIRMATION_EXPIRED'],
+  ['unavailable', 'USER_CONFIRMATION_REQUIRED'],
+] as const)('a wait decision of %s ends the turn with %s and stops the upstream turn', async (decision, code) => {
+  const stops: string[] = []
+  const client = instance(ack + approvalCard([denyItem, allowItem]), stops)
+  await assert.rejects(async () => collect(client.streamWorkChat('执行操作', {
+    ...options,
+    waitForUser: async () => decision,
+  })), (error: unknown) => {
+    assert.ok(error instanceof Error)
+    assert.equal((error as { code?: string }).code, code)
+    return true
+  })
+  assert.deepEqual(stops, [PATHS.breakStream])
+})
+
+test('an authorization card carried by FULL_MSG_NOTIFY is detected instead of being ignored', async () => {
+  const stops: string[] = []
+  const card = frame('FULL_MSG_NOTIFY', { message: { content_block: [{
+    block_type: 10041, block_id: 'full-confirm',
+    content: { decision_context: { title: '读取本地目录', environment: { title: '本机电脑' } } },
+  }] } })
+  const client = instance(ack + card
+    + frame('STREAM_CHUNK', { block_type: 10000, block_id: 'answer-after-full', content: { text_block: { text: '读取完成。' } } })
+    + end, stops)
+  const notices: unknown[] = []
+  const events = await collect(client.streamWorkChat('读取目录', {
+    ...options,
+    waitForUser: async notice => { notices.push(notice); return 'handled' },
+  }))
+  assert.deepEqual(notices, [{ label: '请求确认操作', title: '读取本地目录', environment: '本机电脑' }])
+  assert.ok(events.some(event => event.text === '读取完成。'))
+  assert.equal(events.at(-1)?.done, true)
+  assert.deepEqual(stops, [])
+})
+
+test('a repeated authorization card is shown once while the same stream continues', async () => {
+  const stops: string[] = []
+  const duplicate = approvalCard([denyItem, allowItem])
+  const client = instance(ack + duplicate + duplicate
+    + frame('STREAM_CHUNK', { block_type: 10000, block_id: 'after-repeated-handled', content: { text_block: { text: '继续完成。' } } })
+    + end, stops)
+  let waits = 0
+  const events = await collect(client.streamWorkChat('执行操作', {
+    ...options,
+    waitForUser: async () => { waits += 1; return 'handled' },
+  }))
+  assert.equal(waits, 1)
+  assert.ok(events.some(event => event.text === '继续完成。'))
+  assert.deepEqual(stops, [])
+})
+
+test('an authorization card on an async task stream waits for the user and then relays the task result', async () => {
+  const childCard = { content: { content_block: [{
+    block_type: 10066, block_id: 'task-confirm',
+    content: { decision_context: { title: '访问项目文件', environment: { title: '云电脑' } } },
+  }] } }
+  const client = new DoubaoClient({ session, requestForTests: async url => {
+    const path = new URL(String(url)).pathname
+    if (path === PATHS.chat) return new Response(ack
+      + frame('FETCH_STREAM', { fetch_type: 2, fetch_key: 'task-confirm-1', append_scene: 1 })
+      + end)
+    if (path === PATHS.asyncStream) return new Response(
+      frame('STREAM_MSG_NOTIFY', childCard)
+      + frame('STREAM_CHUNK', { message_id: 'task-confirm-1', patch_op: [{ patch_object: 1, patch_type: 1, patch_value: { content_block: [{
+        block_type: 10000, block_id: 'task-confirm-text', content: { text_block: { text: '子任务已完成。' } },
+      }] } }] })
+      + end)
+    throw new Error(`unexpected endpoint ${path}`)
+  } })
+  const notices: unknown[] = []
+  const events = await collect(client.streamWorkChat('拆分任务', {
+    ...options,
+    waitForUser: async notice => { notices.push(notice); return 'handled' },
+  }))
+  assert.deepEqual(notices, [{ label: '申请权限', title: '访问项目文件', environment: '云电脑' }])
+  assert.ok(events.some(event => event.text === '子任务已完成。'))
+  assert.equal(events.at(-1)?.done, true)
+})

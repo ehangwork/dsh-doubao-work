@@ -108,7 +108,7 @@ export function apply(
     resolveProject: service.resolveProject,
     conversations,
     historyTransfers: service.historyTransfers,
-    confirmInteraction: (confirmation, signal) => confirmations.ask(confirmation, signal),
+    workConfirmations: service.workConfirmations,
     isVerificationPaused: account => service.isVerificationPaused(account),
     waitForVerification: async (request, signal) => {
       const decision = await confirmations.ask({

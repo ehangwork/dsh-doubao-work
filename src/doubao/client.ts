@@ -23,6 +23,7 @@ import { findDesktopIdentity, type DesktopIdentity } from './desktop-identity.js
 import { BRIDGE_ACCOUNT_MISMATCH_MESSAGE, BridgeBufferOverflowError, BridgeIdentityError, BridgeStartupError, BridgeTimeoutError, DEFAULT_BRIDGE_PORT, bridgeJson, bridgeSubmitInteraction, describeBridgeState, diagnoseBridge, liveBridge, readDesktopSignerSession, type BridgeDiagnosis, type BridgeInteractionReceipt, type BridgeInteractionSubmission, type BridgeTransport } from './bridge.js'
 import { ImageInputError, uploadWorkImages, validateWorkImages, type WorkInputImage } from './image-input.js'
 import { parseCreatedProject, parseProjectPage, type DoubaoProjectSummary } from './project.js'
+import type { WaitForUser, WorkNotice } from '../work-confirmations.js'
 import { DEFAULT_WORK_TIMEOUTS, isWorkTimeouts, watchWorkResponse, type WorkDeadline, type WorkTimeouts } from './work-timeouts.js'
 export type { WorkInputImage } from './image-input.js'
 
@@ -177,6 +178,17 @@ function chunkContent(payload: unknown): unknown {
   }
   return blocks
 }
+function fullMessageBlocks(payload: unknown): unknown {
+  const value = record(payload)
+  if (!value) return undefined
+  const message = record(value.message)
+  const content = record(value.content) ?? record(message?.content)
+  const fromContent = content ? contentBlocks(content) : undefined
+  if (fromContent !== undefined) return fromContent
+  const fromMessage = message ? contentBlocks(message) : undefined
+  if (fromMessage !== undefined) return fromMessage
+  return typeof value.block_type === 'number' ? value : undefined
+}
 const JSON_CONTENT_TYPE = /^application\/(?:[a-z0-9.+-]*\+)?json\s*(?:;|$)/i
 /**
  * Two interaction cards stop a Doubao Work turn without ever sending the final
@@ -222,6 +234,10 @@ interface WorkConfirmationPlan {
   deny: ConfirmationChoice
 }
 interface WorkInteraction {
+  /** Output blocks sharing this frame with a card are kept separately from card chrome. */
+  output: unknown
+  /** Cards that wait for explicit handling in the official client. */
+  confirmations?: Array<WorkNotice & { blockId?: string }>
   /** A card the user must answer in the official client. */
   confirmation?: string
   /** Structured confirmation which can be answered from Harness. */
@@ -389,20 +405,12 @@ function clipText(value: string, max: number): string {
   const end = max > 0 && /[\uD800-\uDBFF]/.test(value[max - 1] ?? '') ? max - 1 : max
   return value.slice(0, end)
 }
-function inspectInteractionBlock(node: unknown, found: WorkInteraction): void {
+function inspectInteractionBlock(node: unknown, found: WorkInteraction): boolean {
   const item = record(node)
-  if (!item) return
+  if (!item) return false
   const blockType = item.block_type
   const content = record(item.content)
   const blockId = string(item.block_id) ?? string(item.blockId)
-  if (typeof blockType === 'number' && Object.hasOwn(USER_CONFIRMATION_BLOCKS, blockType)) {
-    const label = USER_CONFIRMATION_BLOCKS[blockType]!
-    found.confirmation ??= label
-    if (!found.approval) {
-      const plan = blockConfirmationPlan(item, content, label, blockId)
-      if (plan) found.approval = plan
-    }
-  }
   const ask = record(content?.interaction_ask_block)
   if (ask && number(ask.status) === 1 && number(ask.quick_reply_scene) !== 11) {
     found.ask = true
@@ -416,18 +424,32 @@ function inspectInteractionBlock(node: unknown, found: WorkInteraction): void {
     }
   }
   const quick = record(content?.quick_reply_block)
-  if (quick && number(quick.status) === 1 && APPROVAL_QUICK_REPLY_SCENES.has(number(quick.scene) ?? -1)) {
-    found.confirmation ??= '确认操作或授权'
-    if (!found.approval) {
-      const plan = quickReplyConfirmationPlan(item, content ?? {}, quick, blockId)
-      if (plan) found.approval = plan
-    }
+  const blockLabel = typeof blockType === 'number' && Object.hasOwn(USER_CONFIRMATION_BLOCKS, blockType)
+    ? USER_CONFIRMATION_BLOCKS[blockType]! : undefined
+  const quickApproval = Boolean(quick && number(quick.status) === 1 && APPROVAL_QUICK_REPLY_SCENES.has(number(quick.scene) ?? -1))
+  const label = blockLabel ?? (quickApproval ? '确认操作或授权' : undefined)
+  if (!label) return false
+  found.confirmation ??= label
+  if (!found.approval) {
+    const plan = blockLabel ? blockConfirmationPlan(item, content, label, blockId)
+      : quickReplyConfirmationPlan(item, content ?? {}, quick!, blockId)
+    if (plan) found.approval = plan
   }
+  const context = record(quick?.decision_context) ?? record(content?.decision_context) ?? record(item.decision_context)
+  const clean = (value: unknown, size: number) => clarifyLabel(value, size)?.replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
+  const title = clean(context?.title, 320)
+  const environment = clean(record(context?.environment)?.title, 64)
+  const notices = found.confirmations ??= []
+  if (notices.length >= 32) throw userConfirmationError(label)
+  notices.push({
+    label, ...(blockId ? { blockId } : {}), ...(title ? { title } : {}), ...(environment ? { environment } : {}),
+  })
+  return true
 }
 function workInteraction(node: unknown): WorkInteraction {
-  const found: WorkInteraction = { ask: false, questions: [] }
-  if (Array.isArray(node)) for (const block of node) inspectInteractionBlock(block, found)
-  else inspectInteractionBlock(node, found)
+  const found: WorkInteraction = { ask: false, questions: [], output: node }
+  if (Array.isArray(node)) found.output = node.filter(block => !inspectInteractionBlock(block, found))
+  else if (inspectInteractionBlock(node, found)) found.output = []
   return found
 }
 /** Upstream text never reaches this message; only the fixed label above does. */
@@ -561,6 +583,8 @@ export interface WorkChatOptions {
   onProgress?: () => void
   /** Ask the user in Harness and return one explicit decision for this turn. */
   confirmInteraction?: (confirmation: WorkConfirmationPrompt, signal?: AbortSignal) => Promise<WorkConfirmationDecision>
+  /** Let the active Harness dock relay official-client authorization wait states. */
+  waitForUser?: WaitForUser
   /** @internal Test seam replacing the official desktop client's communicate bridge. */
   submitInteraction?: (input: BridgeInteractionSubmission, signal?: AbortSignal) => Promise<BridgeInteractionReceipt>
   /** @internal Test seam replacing the signed confirmation-result upload. */
@@ -2143,6 +2167,63 @@ export class DoubaoClient {
         pendingConfirmations.set(plan.key, resolution)
         try { await resolution } finally { pendingConfirmations.delete(plan.key) }
       }
+      const hasBufferedEnd = (frames: DoubaoFrame[], index: number, parser: DoubaoFrameParser): boolean => {
+        const final = (frame: DoubaoFrame) => {
+          if (frame.event !== 'SSE_REPLY_END' || !frame.data) return false
+          try { return number(record(JSON.parse(frame.data))?.end_type) === 3 } catch { return false }
+        }
+        for (let i = index + 1; i < frames.length; i++) if (final(frames[i]!)) return true
+        return new DoubaoFrameParser().push(parser.rest, true).some(final)
+      }
+      const handledCards = new Set<string>()
+      const awaitCards = async (notices: NonNullable<WorkInteraction['confirmations']>, source: string, closed: Promise<void>, bufferedEnd: boolean): Promise<void> => {
+        for (const { blockId, ...notice } of notices) {
+          const key = blockId && blockId.length <= 256 ? JSON.stringify([source, blockId, notice]) : undefined
+          if (key && handledCards.has(key)) continue
+          clientActionPending = true
+          if (!options.waitForUser || handledCards.size >= 64 || !key) {
+            requestRejected = true
+            throw userConfirmationError(notice.label)
+          }
+          // Once the user can act in the official client, generation may resume
+          // upstream at any moment. Only an immediate fallback is a known refusal.
+          responseTimer.pause(false)
+          const waiting = new AbortController()
+          const signal = AbortSignal.any([life.signal, waiting.signal])
+          const decision = await Promise.race([
+            options.waitForUser(notice, signal),
+            closed.then(() => {
+              life.signal.throwIfAborted()
+              if (responderError) throw responderError
+              if (bufferedEnd) return new Promise<never>(() => {})
+              throw new DoubaoError('等待确认时豆包响应流提前断开，本轮未完成。', 'STREAM_CLOSED', 502)
+            }),
+          ]).finally(() => waiting.abort())
+          life.signal.throwIfAborted()
+          this.assertCurrent()
+          if (decision === 'stop') throw new DoubaoError('已停止等待豆包确认。请在豆包客户端核对本次操作的状态。', 'USER_CONFIRMATION_STOPPED', 409)
+          if (decision === 'expired') throw new DoubaoError('等待确认已过期。请到豆包客户端核对，然后重新发起。', 'USER_CONFIRMATION_EXPIRED', 409)
+          if (decision !== 'handled') {
+            requestRejected = true
+            throw userConfirmationError(notice.label)
+          }
+          handledCards.add(key)
+          clientActionPending = false
+          responseTimer.start(outputSeen)
+        }
+      }
+      const settleInteraction = async (
+        interaction: WorkInteraction,
+        source: string,
+        closed: Promise<void>,
+        bufferedEnd: boolean,
+      ): Promise<void> => {
+        if (interaction.confirmations?.length && options.waitForUser) {
+          await awaitCards(interaction.confirmations, source, closed, bufferedEnd)
+          return
+        }
+        if (interaction.confirmation) await resolveConfirmation(interaction)
+      }
       /** Only changed card text is relayed, so repeated patches stay quiet. */
       const statusUpdates = (node: unknown, emitted: Map<string, string>): string[] => {
         const found: string[] = []
@@ -2188,7 +2269,8 @@ export class DoubaoClient {
               if (error instanceof FrameSizeError) throw new DoubaoError('豆包子智能体流式帧超过大小限制。', 'INVALID_RESPONSE', 502)
               throw error
             }
-            for (const frame of frames) {
+            for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
+              const frame = frames[frameIndex]!
               life.signal.throwIfAborted()
               diagnostics.frameCount += 1
               if (WORK_FRAME_EVENTS.has(frame.event ?? '')) diagnostics.recognizedFrames += 1
@@ -2232,13 +2314,25 @@ export class DoubaoClient {
                 if (number(frameValue?.end_type) === 3) return
                 continue
               }
+              if (frame.event === 'FULL_MSG_NOTIFY') {
+                const blocks = fullMessageBlocks(payload)
+                if (blocks !== undefined) {
+                  const interaction = workInteraction(blocks)
+                  if (interaction.confirmations?.length || interaction.confirmation) {
+                    await settleInteraction(interaction, task.taskId, reader.closed, hasBufferedEnd(frames, frameIndex, taskParser))
+                  }
+                }
+                continue
+              }
               const content = frame.event === 'STREAM_MSG_NOTIFY' ? contentBlocks(frameValue?.content)
                 : frame.event === 'STREAM_CHUNK' ? chunkContent(payload)
                 : frame.event === 'CHUNK_DELTA' ? payload : undefined
               if (content === undefined) continue
               const interaction = workInteraction(content)
-              if (interaction.confirmation) await resolveConfirmation(interaction)
-              const statuses = statusUpdates(content, emitted)
+              if (interaction.confirmations?.length || interaction.confirmation) {
+                await settleInteraction(interaction, task.taskId, reader.closed, hasBufferedEnd(frames, frameIndex, taskParser))
+              }
+              const statuses = statusUpdates(interaction.output, emitted)
               if (statuses.length) {
                 consumerPaused = true
                 responseTimer.pause(false)
@@ -2246,8 +2340,8 @@ export class DoubaoClient {
                 consumerPaused = false
                 if (!life.signal.aborted) responseTimer.start(outputSeen)
               }
-              const collected = collectText(content, state)
-              const updatedImages = imageUpdates(content)
+              const collected = collectText(interaction.output, state)
+              const updatedImages = imageUpdates(interaction.output)
               const text = task.depth === 0 ? collected.text : ''
               const reasoning = task.depth === 0 ? collected.reasoning : collected.text + collected.reasoning
               if (collected.text || collected.reasoning || updatedImages) phase = 'response'
@@ -2290,7 +2384,7 @@ export class DoubaoClient {
           ...(images ? { images } : {}),
         }
       }
-      const handle = async (frame: DoubaoFrame): Promise<WorkStreamEvent | undefined> => {
+      const handle = async (frame: DoubaoFrame, frames: DoubaoFrame[], index: number): Promise<WorkStreamEvent | undefined> => {
         this.assertCurrent()
         let payload: unknown = {}
         if (frame.data) { try { payload = JSON.parse(frame.data) } catch { throw new DoubaoError('豆包流式帧格式无效。', 'INVALID_RESPONSE', 502) } }
@@ -2344,6 +2438,13 @@ export class DoubaoClient {
           return undefined
         }
         if (frame.event === 'FULL_MSG_NOTIFY') {
+          const blocks = fullMessageBlocks(payload)
+          if (blocks !== undefined) {
+            const interaction = workInteraction(blocks)
+            if (interaction.confirmations?.length || interaction.confirmation) {
+              await settleInteraction(interaction, 'main', reader!.closed, hasBufferedEnd(frames, index, parser))
+            }
+          }
           const updatedImages = imageUpdates(payload)
           if (updatedImages?.length) { phase = 'response'; visible = true; outputSeen = true; return { images: updatedImages } }
           return undefined
@@ -2355,9 +2456,11 @@ export class DoubaoClient {
           if (string(ext?.expose_reason)?.includes('agent_err_real_answer')) throw new DoubaoError('豆包工作运行时未能完成本轮任务。', 'TASK_RUNTIME_UNAVAILABLE', 502)
           const blocks = contentBlocks(content)
           const interaction = workInteraction(blocks)
-          if (interaction.confirmation) await resolveConfirmation(interaction)
-          const collected = collectText(blocks, state)
-          const updatedImages = imageUpdates(blocks)
+          if (interaction.confirmations?.length || interaction.confirmation) {
+            await settleInteraction(interaction, 'main', reader!.closed, hasBufferedEnd(frames, index, parser))
+          }
+          const collected = collectText(interaction.output, state)
+          const updatedImages = imageUpdates(interaction.output)
           if (collected.text || collected.reasoning || updatedImages) phase = 'response'
           visible ||= Boolean(collected.text) || Boolean(updatedImages?.length)
           outputSeen ||= Boolean(collected.text || collected.reasoning || updatedImages?.length)
@@ -2368,9 +2471,11 @@ export class DoubaoClient {
           options.onProgress?.()
           const content = frame.event === 'STREAM_CHUNK' ? chunkContent(payload) : payload
           const interaction = workInteraction(content)
-          if (interaction.confirmation) await resolveConfirmation(interaction)
-          const collected = collectText(content, state)
-          const updatedImages = imageUpdates(content)
+          if (interaction.confirmations?.length || interaction.confirmation) {
+            await settleInteraction(interaction, 'main', reader!.closed, hasBufferedEnd(frames, index, parser))
+          }
+          const collected = collectText(interaction.output, state)
+          const updatedImages = imageUpdates(interaction.output)
           if (collected.text || collected.reasoning || updatedImages) phase = 'response'
           // No verified snapshot discriminator: preserve deltas even when prefixes match.
           visible ||= Boolean(collected.text) || Boolean(updatedImages?.length)
@@ -2413,7 +2518,8 @@ export class DoubaoClient {
           if (error instanceof FrameSizeError) throw new DoubaoError('豆包流式帧超过大小限制。', 'INVALID_RESPONSE', 502)
           throw error
         }
-        for (const frame of frames) {
+        for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
+          const frame = frames[frameIndex]!
           // A consumer can cancel or time out while suspended at any yield,
           // including when the next frame is already in this same byte chunk.
           life.signal.throwIfAborted()
@@ -2427,7 +2533,7 @@ export class DoubaoClient {
           diagnostics.frameCount += 1
           if (recognized) diagnostics.recognizedFrames += 1
           if (frameEvents.length < 16) frameEvents.push(diagnosticEvent(frame.event))
-          const event = await handle(frame)
+          const event = await handle(frame, frames, frameIndex)
           if (event || pendingConversation) {
             // While the consumer holds a chunk we cannot observe queued frames.
             // The absolute deadline and caller cancellation still apply.

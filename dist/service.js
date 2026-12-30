@@ -18,6 +18,7 @@ import { requiresSubscription } from './model-access.js';
 import { storableModel } from './doubao/protocol.js';
 import { isWorkTimeouts } from './doubao/work-timeouts.js';
 import { HistoryTransferGate } from './history-transfer.js';
+import { WorkConfirmations } from './work-confirmations.js';
 export const VERSION = '0.1.0';
 export const ROUTE_PREFIX = '/plugins/dsh-doubao-work';
 export const CHECKIN_TIMEZONE = 'Asia/Shanghai';
@@ -190,6 +191,7 @@ export class DockService {
     store;
     login;
     historyTransfers = new HistoryTransferGate();
+    workConfirmations = new WorkConfirmations();
     disposed = false;
     desktopSync;
     autoRestartRunning;
@@ -302,6 +304,7 @@ export class DockService {
         catch (error) {
             this.disposed = true;
             this.lifecycleController.abort();
+            this.workConfirmations.cancel();
             clearInterval(this.checkinTimer);
             for (const binding of this.schedulerBindings.values())
                 binding.unsubscribe();
@@ -1011,7 +1014,7 @@ export class DockService {
                 this.accountImportController = undefined;
         }
     }
-    async dispose() { this.disposed = true; this.lifecycleController.abort(); for (const [id, binding] of this.schedulerBindings)
+    async dispose() { this.disposed = true; this.lifecycleController.abort(); this.workConfirmations.cancel(); for (const [id, binding] of this.schedulerBindings)
         onAccountGenerationIdle(id, binding.unsubscribe); this.schedulerBindings.clear(); this.accountImportController?.abort(); this.clearProjectResolution(); clearInterval(this.checkinTimer); for (const pending of this.checkinPending.values())
         pending.controller.abort(); for (const pending of this.accountCheckPending.values())
         pending.controller.abort(); await this.login.cancel(); }
@@ -1657,6 +1660,7 @@ export class DockService {
                     if (d.activeAccountId === id)
                         d.activeAccountId = d.accounts[0]?.id ?? null;
                 });
+                this.workConfirmations.cancel(id);
                 retireAccountScheduler(id);
                 this.clearProjectResolution(id);
                 this.accountPool.clear(id);

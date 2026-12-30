@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { createDoubaoAdapter, type HostChunk } from '../src/adapter.js'
 import { DoubaoClient, WorkTimeoutError, formatWorkTimeoutError, type WorkStreamEvent } from '../src/doubao/client.js'
+import { PATHS } from '../src/doubao/protocol.js'
 import type { WorkTimeouts } from '../src/doubao/work-timeouts.js'
 import type { ModelConfig } from '../src/types.js'
 import { richMediaImageBlock } from './fixtures/image-output.js'
@@ -145,6 +146,70 @@ test('new content resets idle time while duplicate images and empty frames do no
   await chat.sendAfter(2_000, image + heartbeat)
   await chat.expectTimeoutIn(1_000, 'idle', /连续 3 秒没有新内容/)
   assert.equal(chat.events.filter(event => event.images).length, 1)
+})
+
+test('official-client authorization waits pause first-response and idle deadlines until handled', async () => {
+  let writer!: ReadableStreamDefaultController<Uint8Array>
+  let cancelled = false
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { writer = controller },
+    cancel() { cancelled = true },
+  })
+  const events: WorkStreamEvent[] = []
+  let resolveWait: ((decision: 'handled') => void) | undefined
+  let waits = 0
+  const client = new DoubaoClient({
+    session,
+    workTimeouts: { firstResponseSeconds: 1, idleSeconds: 1, totalMinutes: 2 },
+    requestForTests: async url => {
+      const path = new URL(String(url)).pathname
+      if (path === PATHS.chat) return new Response(body)
+      if (path === PATHS.breakStream) return Response.json({ code: 0 })
+      throw new Error(`unexpected endpoint ${path}`)
+    },
+  })
+  const result = (async () => {
+    try {
+      for await (const event of client.streamWorkChat('test', {
+        model, requestMode: 'chat',
+        waitForUser: async () => {
+          waits += 1
+          return await new Promise<'handled'>(resolve => { resolveWait = resolve })
+        },
+      })) events.push(event)
+      return undefined
+    } catch (error) { return error }
+  })()
+  const send = async (data: string) => {
+    writer.enqueue(new TextEncoder().encode(data))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const card = (id: string, title: string) => frame('STREAM_MSG_NOTIFY', {
+    content: { content_block: [{
+      block_type: 10041, block_id: id,
+      content: { decision_context: { title } },
+    }] },
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  await send(frame('SSE_ACK', { ack_client_meta: { conversation_id: 'offline-confirm-timeout' } }) + card('wait-before-output', '授权一'))
+  assert.equal(waits, 1)
+  await vi.advanceTimersByTimeAsync(5_000)
+  assert.equal(cancelled, false, 'the first-response deadline must stay paused while waiting')
+  if (!resolveWait) throw new Error('waitForUser was not called')
+  resolveWait('handled')
+  await vi.advanceTimersByTimeAsync(0)
+  await send(chunk('已开始') + card('wait-after-output', '授权二'))
+  assert.equal(waits, 2)
+  await vi.advanceTimersByTimeAsync(5_000)
+  assert.equal(cancelled, false, 'the idle deadline must stay paused while waiting')
+  if (!resolveWait) throw new Error('waitForUser was not called')
+  resolveWait('handled')
+  await vi.advanceTimersByTimeAsync(0)
+  await send(chunk('完成') + frame('SSE_REPLY_END', { end_type: 3 }))
+  assert.equal(await result, undefined)
+  assert.equal(events.map(event => event.text ?? '').join(''), '已开始完成')
+  assert.deepEqual(events.at(-1), { done: true })
+  assert.equal(vi.getTimerCount(), 0)
 })
 
 test('a hard total deadline still applies while new text keeps arriving', async () => {

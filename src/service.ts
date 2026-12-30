@@ -18,6 +18,7 @@ import { requiresSubscription } from './model-access.js'
 import { storableModel } from './doubao/protocol.js'
 import { isWorkTimeouts, type WorkTimeouts } from './doubao/work-timeouts.js'
 import { HistoryTransferGate } from './history-transfer.js'
+import { WorkConfirmations } from './work-confirmations.js'
 import type { Account, AccountBackup, AccountRequestStatus, ActivityItem, ActivityMetadata, CheckinCheck, CheckinStatus, DoubaoSessionSecret, Health, ModelConfig, QuotaSummary, SessionIdentity, VerifiedAccountImport } from './types.js'
 export const VERSION='0.1.0'
 export const ROUTE_PREFIX='/plugins/dsh-doubao-work'
@@ -183,6 +184,7 @@ export class DockService {
   readonly store:DockStore
   readonly login:BrowserLoginManager
   readonly historyTransfers=new HistoryTransferGate()
+  readonly workConfirmations=new WorkConfirmations()
   private disposed=false
   private desktopSync:Promise<Account|undefined>|undefined
   private autoRestartRunning:boolean
@@ -270,7 +272,7 @@ export class DockService {
     // the provider has a catalog before the Host asks for its models.
     if(!account)void this.ensureDesktopAccount().catch(error=>{try{this.recordError('account.desktop',error,{category:'account',source:'auto'})}catch{/* Keep the original failure. */}})
     }catch(error){
-      this.disposed=true;this.lifecycleController.abort();clearInterval(this.checkinTimer)
+      this.disposed=true;this.lifecycleController.abort();this.workConfirmations.cancel();clearInterval(this.checkinTimer)
       for(const binding of this.schedulerBindings.values())binding.unsubscribe()
       this.schedulerBindings.clear()
       try{void Promise.resolve(createdLogin?.cancel()).catch(()=>{})}catch{/* Keep the initialization failure. */}
@@ -792,7 +794,7 @@ export class DockService {
       return{...this.state(),added:committed.added,updated:committed.updated,failed:results.filter(result=>!result.ok).length,results}
     }finally{this.accountImportPending=false;if(this.accountImportController===controller)this.accountImportController=undefined}
   }
-  async dispose(){this.disposed=true;this.lifecycleController.abort();for(const[id,binding]of this.schedulerBindings)onAccountGenerationIdle(id,binding.unsubscribe);this.schedulerBindings.clear();this.accountImportController?.abort();this.clearProjectResolution();clearInterval(this.checkinTimer);for(const pending of this.checkinPending.values())pending.controller.abort();for(const pending of this.accountCheckPending.values())pending.controller.abort();await this.login.cancel()}
+  async dispose(){this.disposed=true;this.lifecycleController.abort();this.workConfirmations.cancel();for(const[id,binding]of this.schedulerBindings)onAccountGenerationIdle(id,binding.unsubscribe);this.schedulerBindings.clear();this.accountImportController?.abort();this.clearProjectResolution();clearInterval(this.checkinTimer);for(const pending of this.checkinPending.values())pending.controller.abort();for(const pending of this.accountCheckPending.values())pending.controller.abort();await this.login.cancel()}
   private async refreshModels(interactive=false,signal=this.signal){
     const account=this.requireAccount(),sequence=++this.refreshSequence
     const rows=await this.client(account).listModels({prepareBridge:interactive,signal})
@@ -1245,6 +1247,7 @@ export class DockService {
           if(!d.accountPoolIds.length)d.autoSwitch=false
           if(d.activeAccountId===id)d.activeAccountId=d.accounts[0]?.id??null
         })
+        this.workConfirmations.cancel(id)
         retireAccountScheduler(id)
         this.clearProjectResolution(id);this.accountPool.clear(id);this.accountAuthFailures.delete(id);this.lastQuotaWrite.delete(id)
         this.checkinPending.get(id)?.controller.abort();this.accountCheckPending.get(id)?.controller.abort()
